@@ -2,7 +2,7 @@
 resolver = "2"
 members = [
     "crates/eikogram-emf-core",
-    "crates/emf-ffi",
+    "crates/eikogram-emf-ffi",
 ]
 exclude = ["fuzz"]
 

@@ -42,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [emf-ffi, eikogram-emf-core]
+        package: [eikogram-emf-ffi, eikogram-emf-core]
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@nightly

@@ -1,5 +1,5 @@
 [package]
-name = "emf-ffi"
+name = "eikogram-emf-ffi"
 description = "C ABI surface for eikogram-emf-core (FFI consumers: emf gem bindings)"
 version.workspace = true
 edition.workspace = true
