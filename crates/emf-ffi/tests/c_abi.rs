@@ -17,9 +17,9 @@ use emf_ffi::{
 
 fn fixture_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../emf/tests/fixtures")
+        .join("../eikogram-emf-core/tests/fixtures")
         .canonicalize()
-        .expect("the emf crate's fixture directory")
+        .expect("the eikogram-emf-core crate's fixture directory")
 }
 
 fn read(relative: &str) -> Vec<u8> {
@@ -101,6 +101,7 @@ fn a_real_emf_fixture_round_trips_through_the_abi() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore)] // Bulk corpus traversal; the focused ABI tests still run.
 fn every_fixture_round_trips_through_the_abi() {
     for path in [
         "emf/valid/test-027.emf",

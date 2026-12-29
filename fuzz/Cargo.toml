@@ -9,11 +9,39 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-emf = { path = "../crates/emf" }
+eikogram-emf-core = { path = "../crates/eikogram-emf-core" }
+
+[[bin]]
+name = "parse"
+path = "fuzz_targets/parse.rs"
+test = false
+doc = false
+bench = false
 
 [[bin]]
 name = "parse_records"
 path = "fuzz_targets/parse_records.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "roundtrip"
+path = "fuzz_targets/roundtrip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_exact"
+path = "fuzz_targets/parse_exact.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_structured"
+path = "fuzz_targets/parse_structured.rs"
 test = false
 doc = false
 bench = false

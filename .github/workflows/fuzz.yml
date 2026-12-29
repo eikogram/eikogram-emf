@@ -1,6 +1,13 @@
 name: fuzz
 
 on:
+  pull_request:
+    paths:
+      - 'crates/**'
+      - 'fuzz/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/fuzz.yml'
   schedule:
     - cron: '0 3 * * *'
   workflow_dispatch:
@@ -16,9 +23,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [parse_records]
+        # Roundtrip runs nightly only until the follow-up card lands:
+        # 'Fix round-trip divergences found by the roundtrip fuzz target'.
+        target: ${{ fromJSON(github.event_name == 'schedule' && '["parse", "parse_records", "parse_exact", "parse_structured", "roundtrip"]' || '["parse", "parse_records", "parse_exact", "parse_structured"]') }}
     steps:
       - uses: actions/checkout@v6
+
+      - uses: actions/checkout@v6
+        with:
+          repository: eikogram/eikogram-emf-testsuite
+          path: emf-testsuite
+          persist-credentials: false
 
       - uses: dtolnay/rust-toolchain@nightly
         with:
@@ -27,8 +42,42 @@ jobs:
       - name: Install cargo-fuzz
         run: cargo install cargo-fuzz --locked
 
+      - name: Replay regressions and check hostile-input allocation bounds
+        run: |
+          cargo test -p eikogram-emf-core --test hostile_input
+          cargo test -p eikogram-emf-core --test robustness saved_fuzz_regressions_never_panic
+
+      - name: Seed from the shared testsuite and committed fixtures
+        env:
+          FUZZ_TARGET: ${{ matrix.target }}
+        run: |
+          sh fuzz/seed.sh
+          python3 - <<'PY'
+          import hashlib
+          import os
+          from pathlib import Path
+
+          destination = Path('fuzz/corpus') / os.environ['FUZZ_TARGET']
+          destination.mkdir(parents=True, exist_ok=True)
+          suite = Path('emf-testsuite/corpus')
+          assert suite.is_dir(), 'shared testsuite corpus is missing'
+          for source in (suite, Path('crates/eikogram-emf-core/tests/fixtures')):
+              count = 0
+              for path in source.rglob('*'):
+                  if path.is_file() and path.suffix.lower() in ('.emf', '.wmf'):
+                      data = path.read_bytes()
+                      destination.joinpath(hashlib.sha256(data).hexdigest()).write_bytes(data)
+                      count += 1
+              assert count, f'no metafile seeds found in {source}'
+          PY
+
       - name: Run ${{ matrix.target }}
-        run: cargo fuzz run ${{ matrix.target }} -- -max_total_time=600
+        env:
+          FUZZ_SECONDS: ${{ github.event_name == 'pull_request' && '60' || '600' }}
+        run: |
+          cargo +nightly fuzz run ${{ matrix.target }} -- \
+            -max_total_time="$FUZZ_SECONDS" -timeout=10 \
+            -rss_limit_mb=1024 -malloc_limit_mb=256
 
       - name: Upload crash artifacts
         if: failure()
