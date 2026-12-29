@@ -6,8 +6,12 @@ https://github.com/parsanol/parsanol-rs[parsanol rust/ruby pair] structure.
 
 == Crates
 
-* `eikogram-emf-core` — the record parser and typed record model
-* `emf-ffi` — C ABI surface for the eikogram-emf gem's binding
+* `eikogram-emf-core` — the engine: the record parser and typed record model
+* `eikogram-emf-ffi` — C ABI surface for the eikogram-emf gem's binding
+  (formerly `emf-ffi`)
+
+The EMF format model, `eikogram-emf`, publishes from this repository too once
+it converges from the gem's vendored workspace (see <<Lineage>>).
 
 == Capability
 
@@ -101,14 +105,34 @@ any rendering.
 
 == Lineage
 
-This repository is not the engine the `eikogram-emf` gem currently runs. The gem,
-https://github.com/eikogram/eikogram-emf-ruby[eikogram/eikogram-emf-ruby], vendors its own
-workspace under `emf-rs/`, described by its manifest
-https://github.com/eikogram/eikogram-emf-ruby/blob/main/emf-rs/LINEAGE.yml[`emf-rs/LINEAGE.yml`].
-That vendored engine has a different ABI (the snapshot ABI) and ships
-`eikopixel-dib`, which carries the DIB DoS fix from eikogram/eikogram-emf-ruby#103. The gem
-binds this repository's record ABI only at a pinned revision. Convergence of
-the two is tracked in
+This repository, `eikogram/eikogram-emf`, is the declared publishing home of
+the converged EMF Rust crate lineage:
+
+* `eikogram-emf-core` — the engine: the EMF/EMF+/WMF record parser and typed
+  record model.
+* `eikogram-emf-ffi` — the C ABI surface over the engine (formerly `emf-ffi`).
+* `eikogram-emf` — the EMF format model: the lossless header and record
+  model, its byte-faithful serializer, and the Eikogram Drawing Model
+  projection (`ToDrawing` / `FromDrawing`). It lives today in the gem
+  repository's vendored `emf-rs/` workspace and converges here
+  (eikogram/eikogram-emf-ruby#105).
+
+The split follows the architecture ruling
+(https://github.com/claricle/claricle/issues/125[claricle/claricle#125]): a
+format model owns its lossless typed model, serializer and super-model
+projection, and imports its engine beneath it. This repository is the engine
+repository the program register points at (eikogram/eikogram-emf-ruby#105);
+the https://github.com/eikogram/eikogram-emf-ruby[eikogram/eikogram-emf-ruby]
+gem repository is the consumer of this lineage.
+
+Until the convergence lands, the gem vendors its own workspace under `emf-rs/`,
+described by its manifest
+https://github.com/eikogram/eikogram-emf-ruby/blob/main/emf-rs/LINEAGE.yml[`emf-rs/LINEAGE.yml`],
+and binds this repository's record ABI only at the pinned revision recorded
+there. That vendored copy has a different ABI (the snapshot ABI) and ships
+`eikopixel-dib`, which carries the DIB DoS fix from eikogram/eikogram-emf-ruby#103;
+it is retired in favour of this repository's lineage. Convergence of the two is
+tracked in
 https://github.com/eikogram/eikogram-emf-ruby/issues/105[eikogram/eikogram-emf-ruby#105].
 
 == Plan

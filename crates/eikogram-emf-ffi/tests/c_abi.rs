@@ -9,7 +9,7 @@ use std::ffi::{c_char, CStr, CString};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use emf_ffi::{
+use eikogram_emf_ffi::{
     emf_document_free, emf_document_kind, emf_last_error_message, emf_parse, emf_record_count,
     emf_record_payload, emf_record_size, emf_record_type, emf_rs_version, emf_serialize, Document,
     EMF_KIND_EMF, EMF_KIND_EMF_PLUS, EMF_KIND_INVALID, EMF_KIND_WMF,

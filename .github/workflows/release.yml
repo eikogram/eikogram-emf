@@ -32,8 +32,8 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
-      - name: Build emf-ffi
-        run: cargo build --release -p emf-ffi --target ${{ matrix.target }}
+      - name: Build eikogram-emf-ffi
+        run: cargo build --release -p eikogram-emf-ffi --target ${{ matrix.target }}
 
       - name: Package
         shell: bash

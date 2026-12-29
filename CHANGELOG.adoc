@@ -39,6 +39,13 @@ The first stable release. Only `eikogram-emf-core` `0.1.0` was published before 
 * The crate `emf-core` is now `emf`.
 * The crate `emf` is now `eikogram-emf-core`; the repository URL is
   `eikogram/eikogram-emf`.
+* The crate `emf-ffi` is now `eikogram-emf-ffi`; its directory, tests, docs, CI
+  package selectors and the packaged library file names (`libeikogram_emf_ffi`)
+  follow the new name.
+* The converged EMF Rust lineage publishes from `eikogram/eikogram-emf`:
+  `eikogram-emf-core` (the engine), `eikogram-emf-ffi` (the C ABI) and the
+  format model `eikogram-emf`, which converges here from the gem's vendored
+  `emf-rs/` workspace (see the README Lineage section).
 * Relicensed under BSD 3-Clause.
 * `emf_rs_version` reports the Cargo package version instead of a hard-coded
   string.
