@@ -489,7 +489,7 @@ pub const RECORD_TYPES: &[EmfPlusRecordType] = &[
     },
     EmfPlusRecordType {
         code: EMF_PLUS_DRAW_DRIVER_STRING,
-        name: "EmfPlusDrawDriverString",
+        name: "EmfPlusDrawDriverstring",
         body: EmfPlusBodyKind::DriverString,
     },
     EmfPlusRecordType {
