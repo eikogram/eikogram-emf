@@ -222,14 +222,14 @@ fn spec_tables_cover_all_types_and_use_the_decoder_capabilities() {
     }
     assert!(
         !wmf.iter()
-            .find(|entry| entry.code == 0x0521)
+            .find(|entry| entry.code == 0x00F7)
             .unwrap()
             .decoded
     );
     assert!(
         !plus
             .iter()
-            .find(|entry| entry.code == 0x401c)
+            .find(|entry| entry.code == 0x4037)
             .unwrap()
             .decoded
     );
