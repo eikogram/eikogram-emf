@@ -340,7 +340,7 @@ pub struct RectRecord {
 pub struct RoundRectRecord {
     /// The full function code as it was read.
     pub function: u16,
-    /// The rectangle.
+    /// The rectangle, which WMF stores bottom-right-top-left.
     pub rect: RectS,
     /// Width and height of the ellipse that draws the corners.
     pub corner: PointS,
@@ -799,7 +799,7 @@ fn read_round_rect(function: u16, params: &[u8]) -> Option<RoundRectRecord> {
     let width = reader.read_i16().ok()?;
     Some(RoundRectRecord {
         function,
-        rect: RectS::read(&mut reader).ok()?,
+        rect: RectS::read_params(&mut reader).ok()?,
         corner: PointS {
             x: width,
             y: height,

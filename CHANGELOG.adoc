@@ -44,3 +44,5 @@ No release has been published yet; the workspace version is still `0.1.0`.
 * `emf-ffi`: the empty last-error message is kept alive, so a caller reading it
   after a call that succeeded never sees a dangling pointer.
 * The fuzz target calls `emf::parse` after the crate rename.
+* `META_ROUNDRECT` reads its rectangle bottom-right-top-left, as MS-WMF stores
+  it, so the edges are right and the record writes back as it was read.
