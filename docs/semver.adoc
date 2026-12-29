@@ -37,9 +37,9 @@ Not breaking (minor or patch):
 * Changing the numbers in `receipts` and `coverage` reports. Their JSON shape is
   fixed by `docs/coverage-schema.json` (see below).
 
-== The `emf-ffi` C ABI
+== The `eikogram-emf-ffi` C ABI
 
-The C ABI is the set of `extern "C"` functions exported by `emf-ffi`, their
+The C ABI is the set of `extern "C"` functions exported by `eikogram-emf-ffi`, their
 signatures, the types they hand out, the ownership rules, and the meaning of
 their return values (null and zero conventions, `emf_last_error_message`).
 
@@ -71,15 +71,15 @@ reads.
 * It is bumped on exactly the breaking C ABI changes listed above, and on any
   incompatible change to a snapshot or serialization format the gem consumes. It
   is never bumped for an additive change.
-* A bump of the ABI version always comes with a major bump of `emf-ffi`, and a
-  major bump of `emf-ffi` for an ABI break always comes with a bump of the ABI
+* A bump of the ABI version always comes with a major bump of `eikogram-emf-ffi`, and a
+  major bump of `eikogram-emf-ffi` for an ABI break always comes with a bump of the ABI
   version.
 * It never goes down, and a published value is never reused for a different
   contract.
 * Changing it is a release decision: its own change, with a changelog entry under
   *Changed*.
 
-NOTE: `emf-ffi` does not export an ABI version function today; it exports only
+NOTE: `eikogram-emf-ffi` does not export an ABI version function today; it exports only
 the library version string `emf_rs_version`. Adding one, and aligning with the
 gem's contract, is separate work. This policy only fixes how the number moves
 once it exists.

@@ -21,8 +21,8 @@ The matrix uses the same runners and targets as `release.yml`:
 |===
 
 Each target runs `cargo test --workspace --target <target>`,
-`cargo build --release -p emf-ffi --target <target>`, and
-`cargo test -p emf-ffi --test c_abi --target <target>` with stable Rust.
+`cargo build --release -p eikogram-emf-ffi --target <target>`, and
+`cargo test -p eikogram-emf-ffi --test c_abi --target <target>` with stable Rust.
 The explicit C ABI check calls the exported functions from Rust; it does not
 compile a separate C client. The shared `eikogram/eikogram-emf-testsuite` corpus is checked
 out for workspace tests, and its commit is recorded alongside `rustc -Vv` and

@@ -72,11 +72,11 @@ jobs:
       - name: FFI release build
         id: ffi
         if: ${{ !cancelled() }}
-        run: cargo build --release -p emf-ffi --target ${{ matrix.target }}
+        run: cargo build --release -p eikogram-emf-ffi --target ${{ matrix.target }}
       - name: C ABI tests
         id: abi
         if: ${{ !cancelled() }}
-        run: cargo test -p emf-ffi --test c_abi --target ${{ matrix.target }}
+        run: cargo test -p eikogram-emf-ffi --test c_abi --target ${{ matrix.target }}
       - name: Write target report
         if: always()
         env:
