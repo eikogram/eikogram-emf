@@ -1252,6 +1252,45 @@ fn keeps_a_wmf_tail_that_follows_a_fixed_payload() {
 }
 
 #[test]
+fn decodes_wmf_bit_blt_with_and_without_a_source_bitmap() {
+    use crate::wmf::{BltRecord, META_BITBLT, META_DIBBITBLT};
+
+    for function in [META_BITBLT, META_DIBBITBLT] {
+        for bitmap in [&[][..], &[0x28, 0, 0, 0, 1, 0]] {
+            let mut params = vec![0x20, 0, 0xcc, 0, 7, 0, 9, 0]; // SRCCOPY, source y, x
+            if bitmap.is_empty() {
+                params.extend_from_slice(&0x1234u16.to_le_bytes());
+            }
+            params.extend_from_slice(&[30, 0, 40, 0, 50, 0, 60, 0]); // height, width, dest y, x
+            params.extend_from_slice(bitmap);
+            let data = wmf_with(&wmf_record(function, &params));
+            let metafile = crate::parse(&data).expect("the spliced metafile parses");
+            let records = metafile.as_wmf().expect("a WMF").records();
+            let expected = BltRecord {
+                function,
+                raster_operation: 0x00cc0020,
+                source_y: 7,
+                source_x: 9,
+                reserved: if bitmap.is_empty() { 0x1234 } else { 0 },
+                height: 30,
+                width: 40,
+                destination_y: 50,
+                destination_x: 60,
+                bitmap: bitmap.to_vec(),
+                ..Default::default()
+            };
+            let record = if function == META_BITBLT {
+                WmfRecord::BitBlt(expected)
+            } else {
+                WmfRecord::DibBitBlt(expected)
+            };
+            assert_eq!(records[records.len() - 2], record);
+            assert_eq!(metafile.to_bytes(), data);
+        }
+    }
+}
+
+#[test]
 fn decodes_a_wmf_text_record_and_its_spacing() {
     // META_EXTTEXTOUT: y, x, the string length, options, the string, the
     // alignment byte, and one spacing value per character.

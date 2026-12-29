@@ -871,7 +871,7 @@ pub struct BltRecord {
     pub destination_y: i16,
     /// Destination x coordinate.
     pub destination_x: i16,
-    /// Reserved word of `META_BITBLT` and `META_STRETCHBLT`, carried verbatim.
+    /// Reserved word, zero when absent. BitBlt and DibBitBlt omit it with a source bitmap.
     pub reserved: u16,
     /// Scan count of a `META_SETDIBTODEV` record.
     pub scan_count: Option<u16>,
@@ -1095,7 +1095,13 @@ impl WmfRecord {
                     + record.dx.len() * 2
                     + record.tail.len()
             }
-            Self::BitBlt(record) | Self::DibBitBlt(record) => 18 + record.bitmap.len(),
+            Self::BitBlt(record) | Self::DibBitBlt(record) => {
+                if record.bitmap.is_empty() {
+                    18
+                } else {
+                    16 + record.bitmap.len()
+                }
+            }
             Self::StretchBlt(record) | Self::DibStretchBlt(record) => 22 + record.bitmap.len(),
             Self::SetDibToDev(record) => 18 + record.bitmap.len(),
             Self::StretchDib(record) => 22 + record.bitmap.len(),
@@ -1304,10 +1310,7 @@ impl WmfRecord {
                 }
                 out.put_bytes(&record.tail)
             }
-            Self::BitBlt(record) | Self::DibBitBlt(record) => {
-                write_blt_fixed(out, record)?;
-                out.put_bytes(&record.bitmap)
-            }
+            Self::BitBlt(record) | Self::DibBitBlt(record) => write_bit_blt(out, record),
             Self::StretchBlt(record) | Self::DibStretchBlt(record) => {
                 write_stretch_blt(out, record)
             }
@@ -1523,16 +1526,19 @@ fn write_poly_polygon<W: Write>(out: &mut W, record: &PolyPolygonRecord) -> io::
     out.put_bytes(&record.tail)
 }
 
-/// Writes the fixed fields a `META_BITBLT` or `META_DIBBITBLT` record shares.
-fn write_blt_fixed<W: Write>(out: &mut W, record: &BltRecord) -> io::Result<()> {
+/// Writes a `META_BITBLT` or `META_DIBBITBLT` record.
+fn write_bit_blt<W: Write>(out: &mut W, record: &BltRecord) -> io::Result<()> {
     out.put_u32(record.raster_operation)?;
     out.put_i16(record.source_y)?;
     out.put_i16(record.source_x)?;
+    if record.bitmap.is_empty() {
+        out.put_u16(record.reserved)?;
+    }
     out.put_i16(record.height)?;
     out.put_i16(record.width)?;
     out.put_i16(record.destination_y)?;
     out.put_i16(record.destination_x)?;
-    out.put_u16(record.reserved)
+    out.put_bytes(&record.bitmap)
 }
 
 /// Writes a `META_STRETCHBLT` or `META_DIBSTRETCHBLT` record.
@@ -2138,19 +2144,20 @@ fn read_bit_blt(function: u16, params: &[u8]) -> Option<BltRecord> {
     Some(BltRecord {
         function,
         raster_operation: reader.read_u32().ok()?,
-        color_usage: None,
         source_y: reader.read_i16().ok()?,
         source_x: reader.read_i16().ok()?,
-        source_height: None,
-        source_width: None,
+        // Both functions have nine parameter words when the source is omitted.
+        reserved: if params.len() == 18 {
+            reader.read_u16().ok()?
+        } else {
+            0
+        },
         height: reader.read_i16().ok()?,
         width: reader.read_i16().ok()?,
         destination_y: reader.read_i16().ok()?,
         destination_x: reader.read_i16().ok()?,
-        reserved: reader.read_u16().ok()?,
-        scan_count: None,
-        start_scan: None,
-        bitmap: params[18..].to_vec(),
+        bitmap: reader.take(reader.remaining()).ok()?.to_vec(),
+        ..Default::default()
     })
 }
 
