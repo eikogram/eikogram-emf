@@ -9,7 +9,7 @@ in link:docs/semver.adoc[docs/semver.adoc].
 
 == 1.0.0
 
-The first release. The workspace version is `1.0.0`.
+The first stable release. Only `eikogram-emf-core` `0.1.0` was published before it.
 
 === Added
 
