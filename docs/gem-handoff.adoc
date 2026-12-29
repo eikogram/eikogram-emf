@@ -128,7 +128,7 @@ including optional lookups.
 |===
 |Gem symbol |Gem expectation |Status |This repository's eikogram-emf-ffi
 |`emf_abi_version` |Required; no arguments, integer 1 |missing
-|`emf_rs_version` returns a static C string (`0.1.0`), not an ABI integer.
+|`emf_rs_version` returns the package version as a static C string, not an ABI integer.
 |`emf_parse` |Required; data, uint64 length, limits, document-out, error-out; integer status |different
 |Takes only data and `usize` length; returns a document pointer or null. No options or error-out parameter.
 |`emf_document_snapshot` |Required; document, buffer-out, error-out; integer status |missing

@@ -5,9 +5,11 @@ All notable changes to emf-rs are recorded here. The format follows
 https://keepachangelog.com/en/1.1.0/[Keep a Changelog]; the versioning rules are
 in link:docs/semver.adoc[docs/semver.adoc].
 
-No release has been published yet; the workspace version is still `0.1.0`.
-
 == Unreleased
+
+== 1.0.0
+
+The first stable release. Only `eikogram-emf-core` `0.1.0` was published before it.
 
 === Added
 
@@ -45,6 +47,8 @@ No release has been published yet; the workspace version is still `0.1.0`.
   format model `eikogram-emf`, which converges here from the gem's vendored
   `emf-rs/` workspace (see the README Lineage section).
 * Relicensed under BSD 3-Clause.
+* `emf_rs_version` reports the Cargo package version instead of a hard-coded
+  string.
 
 === Fixed
 
