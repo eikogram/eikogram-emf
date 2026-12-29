@@ -315,6 +315,27 @@ fn decodes_typed_wmf_records() {
 }
 
 #[test]
+fn a_rounded_rectangle_keeps_its_edges_and_writes_back_as_read() {
+    // MS-WMF: Height, Width, BottomRect, RightRect, TopRect, LeftRect.
+    let words: [u16; 21] = [
+        1, 9, 0x0300, 21, 0, 0, 9, 0, 0, // META_HEADER
+        9, 0, 0x061C, 20, 30, 400, 300, 200, 100, // META_ROUNDRECT
+        3, 0, 0, // META_EOF
+    ];
+    let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
+
+    let document = crate::parse_exact(&bytes).expect("a valid WMF");
+    let records = document.as_wmf().expect("a WMF").records();
+    let WmfRecord::RoundRect(record) = &records[0] else {
+        panic!("expected META_ROUNDRECT, got {:?}", records[0]);
+    };
+
+    assert_eq!(record.rect, crate::geom::RectS::new(100, 200, 300, 400));
+    assert_eq!(record.corner, PointS::new(30, 20));
+    assert_eq!(document.to_bytes(), bytes);
+}
+
+#[test]
 fn exposes_an_emf_plus_stream_with_its_typed_header() {
     let metafile = parse_fixture("synth/emfplus-dual.emf");
     assert_eq!(metafile.format(), Format::EmfPlus);
