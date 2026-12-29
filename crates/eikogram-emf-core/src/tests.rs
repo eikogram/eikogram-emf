@@ -315,6 +315,15 @@ fn decodes_typed_wmf_records() {
 }
 
 #[test]
+fn rare_wide_records_do_not_widen_every_wmf_record() {
+    // A document holds one `WmfRecord` per record, so its largest variant sets
+    // the memory cost of all of them. Box a new variant that exceeds this.
+    assert!(
+        std::mem::size_of::<WmfRecord>() <= std::mem::size_of::<crate::wmf::PolyPolygonRecord>()
+    );
+}
+
+#[test]
 fn a_rounded_rectangle_keeps_its_edges_and_writes_back_as_read() {
     // MS-WMF: Height, Width, BottomRect, RightRect, TopRect, LeftRect.
     let words: [u16; 21] = [

@@ -998,7 +998,7 @@ pub enum WmfRecord {
     /// `META_REALIZEPALETTE`: map palette entries.
     RealizePalette(EmptyRecord),
     /// `META_CREATEPATTERNBRUSH`: create a pattern brush.
-    CreatePatternBrush(PatternBrushRecord),
+    CreatePatternBrush(Box<PatternBrushRecord>),
     /// `META_DIBCREATEPATTERNBRUSH`: create a DIB pattern brush.
     DibCreatePatternBrush(DibBrushRecord),
     /// `META_CREATEFONTINDIRECT`: create a logical font.
@@ -1008,7 +1008,7 @@ pub enum WmfRecord {
     /// `META_TEXTOUT`: draw a string.
     TextOut(TextOutRecord),
     /// `META_EXTTEXTOUT`: draw a string with spacing and options.
-    ExtTextOut(ExtTextOutRecord),
+    ExtTextOut(Box<ExtTextOutRecord>),
     /// `META_BITBLT`: transfer a bitmap.
     BitBlt(BltRecord),
     /// `META_DIBBITBLT`: transfer a device-independent bitmap.
@@ -1936,7 +1936,7 @@ fn read_frame_region(function: u16, params: &[u8]) -> Option<FrameRegionRecord> 
 ///
 /// The pattern's length follows from its declared width, height, planes and
 /// bits-per-pixel, so a record whose length disagrees is left generic.
-fn read_pattern_brush(function: u16, params: &[u8]) -> Option<PatternBrushRecord> {
+fn read_pattern_brush(function: u16, params: &[u8]) -> Option<Box<PatternBrushRecord>> {
     if params.len() < 38 {
         return None;
     }
@@ -1958,7 +1958,7 @@ fn read_pattern_brush(function: u16, params: &[u8]) -> Option<PatternBrushRecord
     }
     let mut pattern_reader = Reader::new(&params[38..]);
     let pattern = pattern_reader.take(needed).ok()?.to_vec();
-    Some(PatternBrushRecord {
+    Some(Box::new(PatternBrushRecord {
         function,
         style,
         width,
@@ -1970,7 +1970,7 @@ fn read_pattern_brush(function: u16, params: &[u8]) -> Option<PatternBrushRecord
         reserved_tail,
         pattern,
         tail: params[38 + needed..].to_vec(),
-    })
+    }))
 }
 
 /// Length in bytes of a `META_CREATEPATTERNBRUSH` pattern bitmap.
@@ -2079,7 +2079,7 @@ fn read_text_out(function: u16, params: &[u8]) -> Option<TextOutRecord> {
 }
 
 /// Reads a `META_EXTTEXTOUT` record.
-fn read_ext_text_out(function: u16, params: &[u8]) -> Option<ExtTextOutRecord> {
+fn read_ext_text_out(function: u16, params: &[u8]) -> Option<Box<ExtTextOutRecord>> {
     if params.len() < 8 {
         return None;
     }
@@ -2126,7 +2126,7 @@ fn read_ext_text_out(function: u16, params: &[u8]) -> Option<ExtTextOutRecord> {
             .collect::<Option<Vec<_>>>()?;
         record.tail = params[after + needed..].to_vec();
     }
-    Some(record)
+    Some(Box::new(record))
 }
 
 /// Reads a `META_BITBLT` or `META_DIBBITBLT` record.
