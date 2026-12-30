@@ -225,6 +225,14 @@ fn spec_tables_cover_all_types_and_use_the_decoder_capabilities() {
             .unwrap()
             .decoded
     );
+    for code in [0x4039, 0x403a] {
+        assert!(
+            plus.iter()
+                .find(|entry| entry.code == code)
+                .unwrap()
+                .decoded
+        );
+    }
 }
 
 #[test]
@@ -260,6 +268,10 @@ fn emf_record(code: u32, payload: &[u8]) -> Vec<u8> {
 }
 
 fn emf_with_records(records: &[Vec<u8>]) -> Metafile {
+    eikogram_emf_core::parse(&emf_bytes_with_records(records)).unwrap()
+}
+
+fn emf_bytes_with_records(records: &[Vec<u8>]) -> Vec<u8> {
     let minimal = read("synth/minimal.emf");
     let header_size = u32::from_le_bytes(minimal[4..8].try_into().unwrap()) as usize;
     let mut bytes = minimal[..header_size].to_vec();
@@ -278,7 +290,7 @@ fn emf_with_records(records: &[Vec<u8>]) -> Metafile {
     let size = bytes.len() as u32;
     bytes[48..52].copy_from_slice(&size.to_le_bytes());
     bytes[52..56].copy_from_slice(&(records.len() as u32 + 2).to_le_bytes());
-    eikogram_emf_core::parse(&bytes).unwrap()
+    bytes
 }
 
 #[test]
@@ -308,6 +320,45 @@ fn plus_record(code: u16, data: &[u8]) -> Vec<u8> {
     bytes.extend_from_slice(&(data.len() as u32).to_le_bytes());
     bytes.extend_from_slice(data);
     bytes
+}
+
+#[test]
+fn unaligned_compressed_clip_data_stays_generic_in_an_aligned_frame() {
+    let mut data = b"EMF+".to_vec();
+    for size in 5u32..=7 {
+        let mut clip = plus_record(0x403a, &[1, 2, 3, 4, 5, 6, 7, 8]);
+        clip[2..4].copy_from_slice(&0x8001u16.to_le_bytes());
+        clip[8..12].copy_from_slice(&size.to_le_bytes());
+        data.extend(clip);
+    }
+    let mut payload = (data.len() as u32).to_le_bytes().to_vec();
+    payload.extend(data);
+    let bytes = emf_bytes_with_records(&[emf_record(70, &payload)]);
+    let coverage = measure(&bytes);
+    let clip = row(&coverage, Format::EmfPlus, 0x403a);
+    assert_eq!((clip.decoded, clip.generic), (0, 3));
+    assert_eq!(eikogram_emf_core::parse(&bytes).unwrap().to_bytes(), bytes);
+}
+
+#[test]
+fn terminal_server_records_report_decode_outcomes_and_round_trip() {
+    let mut data = b"EMF+".to_vec();
+    data.extend(plus_record(0x4037, &[0; 4]));
+    data.extend(plus_record(0x4039, &[0; 36]));
+    data.extend(plus_record(0x4039, &[0; 32]));
+    data.extend(plus_record(0x403a, &[]));
+    data.extend(plus_record(0x403a, &[0; 8]));
+    let mut payload = (data.len() as u32).to_le_bytes().to_vec();
+    payload.extend(data);
+    let bytes = emf_bytes_with_records(&[emf_record(70, &payload)]);
+    let coverage = measure(&bytes);
+    for code in [0x4039, 0x403a] {
+        let entry = row(&coverage, Format::EmfPlus, code);
+        assert_eq!((entry.decoded, entry.generic), (1, 1));
+    }
+    let path = row(&coverage, Format::EmfPlus, 0x4037);
+    assert_eq!((path.decoded, path.generic), (0, 1));
+    assert_eq!(eikogram_emf_core::parse(&bytes).unwrap().to_bytes(), bytes);
 }
 
 #[test]

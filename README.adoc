@@ -59,7 +59,7 @@ Typed records, meaning records whose payload is decoded into named fields:
   `EXTTEXTOUT` with their string and spacing, `ESCAPE`,
   the whole block-transfer family (`BITBLT`, `STRETCHBLT`, both DIB variants,
   `SETDIBTODEV`, `STRETCHDIB` — fixed fields only), and `META_EOF`.
-* 51 EMF+ record types, decoded on demand from their frames: the header, `GetDC`
+* 53 EMF+ record types, decoded on demand from their frames: the header, `GetDC`
   and `EndOfFile`; every drawing record with its points and rectangles read in
   all three coordinate forms (relative, compressed 16-bit and float) and its
   brush, pen or path identifier where the type carries one; the state records
@@ -69,7 +69,9 @@ Typed records, meaning records whose payload is decoded into named fields:
   and rotate records, `SETPAGETRANSFORM`); the clipping records (`RESETCLIP`,
   `SETCLIPRECT`, `SETCLIPPATH`, `SETCLIPREGION`, `OFFSETCLIP`); the image records
   (`DRAWIMAGE`, `DRAWIMAGEPOINTS`), the text records (`DRAWSTRING`,
-  `DRAWDRIVERSTRING`); and the `OBJECT` envelope with its object type,
+  `DRAWDRIVERSTRING`); the terminal server records (`SETTSGRAPHICS` with its
+  optional palette and `SETTSCLIP` with 16-bit rectangles or a count and raw
+  compressed bytes); and the `OBJECT` envelope with its object type,
   continuation flag and total size, plus `SERIALIZABLEOBJECT`.
 
 Every other record type, and any record whose payload does not match the layout
@@ -96,9 +98,10 @@ reports the typed record types per vocabulary, counted from the registries the
 decoders are built from, and what every file of a corpus does under the parser.
 `--corpus DIR` measures a corpus other than the one this repository holds.
 
-Not implemented: the EMF+ records MS-EMFPLUS defines that neither the corpus
-nor the Ruby backend exercises
-(`STROKEFILLPATH`, `SETTSGRAPHICS`, `SETTSCLIP`) plus the private `COMMENT` and
+MS-EMFPLUS lists `EmfPlusStrokeFillPath` (`0x4037`) in the RecordType enumeration
+with a one-line description but gives no record layout, so it stays generic.
+
+Not implemented: the private EMF+ `COMMENT` and
 multi-format bodies, EMF+ object payloads beyond the envelope the `OBJECT`
 record provides, bitmap and region-data decoding beyond the record fields, and
 any rendering.
