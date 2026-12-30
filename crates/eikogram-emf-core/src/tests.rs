@@ -1432,6 +1432,49 @@ fn push_emf_plus_record(records: &mut Vec<u8>, record_type: u16, flags: u16, dat
 }
 
 #[test]
+fn emf_plus_draw_lines_decodes_signed_relative_coordinates() {
+    use crate::PointR;
+
+    let cases: &[(&[u8], [PointR; 2])] = &[
+        (
+            &[5, 0x7f, 0x7e, 3],
+            [PointR::new(5, -1), PointR::new(-2, 3)],
+        ),
+        (
+            &[0x80, 100, 0x80, 200, 1, 2],
+            [PointR::new(100, 200), PointR::new(1, 2)],
+        ),
+        (
+            &[0x40, 0xbf, 0xff, 0xc0, 0x00, 0x3f],
+            [PointR::new(-64, 16383), PointR::new(-16384, 63)],
+        ),
+    ];
+    for (bytes, expected) in cases {
+        let mut data = 2u32.to_le_bytes().to_vec();
+        data.extend_from_slice(bytes);
+        data.resize(data.len().next_multiple_of(4), 0);
+        let stream = emf_plus_stream(&emf_plus_record(0x400D, 0x0800, &data));
+        let EmfPlusBody::Points(points) = stream.records()[0].body() else {
+            panic!("expected EmfPlusDrawLines points");
+        };
+        assert_eq!(points.points, EmfPlusPointData::Relative(expected.to_vec()));
+
+        let mut encoded = Vec::new();
+        for point in expected {
+            point.write_to(&mut encoded).unwrap();
+        }
+        assert_eq!(encoded, *bytes);
+    }
+}
+
+#[test]
+fn emf_plus_draw_lines_rejects_a_truncated_relative_coordinate() {
+    let data = [2, 0, 0, 0, 5, 0x7f, 1, 0x80];
+    let stream = emf_plus_stream(&emf_plus_record(0x400D, 0x0800, &data));
+    assert_eq!(stream.records()[0].body(), EmfPlusBody::Unknown);
+}
+
+#[test]
 fn decodes_the_emf_plus_state_and_transform_records() {
     let mut bytes = Vec::new();
     push_emf_plus_record(&mut bytes, 0x402A, 0, &[0; 24]); // SetWorldTransform
