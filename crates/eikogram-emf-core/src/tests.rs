@@ -781,6 +781,28 @@ fn decode_payload<T: crate::emf::records::EmfPayload>(record_type: u32, payload:
         .unwrap_or_else(|| panic!("payload of record type {record_type} did not decode"))
 }
 
+#[test]
+fn eof_reads_all_palette_entries_at_record_relative_offsets() {
+    for offset in [16_u32, 20] {
+        let mut payload = 3_u32.to_le_bytes().to_vec();
+        payload.extend_from_slice(&offset.to_le_bytes());
+        if offset == 20 {
+            payload.extend_from_slice(&[0; 4]);
+        }
+        // Each entry stores the reserved byte followed by blue, green and red.
+        payload.extend_from_slice(&[0, 3, 2, 1, 0, 6, 5, 4, 0, 9, 8, 7]);
+        payload.extend_from_slice(&(offset + 12 + 4).to_le_bytes());
+
+        let eof: crate::emf::records::EofRecord = decode_payload(crate::emf::EMR_EOF, &payload);
+        let colors: Vec<_> = eof
+            .palette_entries()
+            .iter()
+            .map(|entry| (entry.red, entry.green, entry.blue))
+            .collect();
+        assert_eq!(colors, [(1, 2, 3), (4, 5, 6), (7, 8, 9)], "offset {offset}");
+    }
+}
+
 /// Builds the payload of an `EMR_EXTTEXTOUTW` record by hand.
 ///
 /// MS-EMF section 2.3.5.8: bounds, graphics mode, two scales, then the
@@ -1460,6 +1482,49 @@ fn emf_plus_record(record_type: u16, flags: u16, data: &[u8]) -> Vec<u8> {
 /// Appends one EMF+ record to a record sequence.
 fn push_emf_plus_record(records: &mut Vec<u8>, record_type: u16, flags: u16, data: &[u8]) {
     records.extend_from_slice(emf_plus_record(record_type, flags, data).as_slice());
+}
+
+#[test]
+fn emf_plus_draw_lines_decodes_signed_relative_coordinates() {
+    use crate::PointR;
+
+    let cases: &[(&[u8], [PointR; 2])] = &[
+        (
+            &[5, 0x7f, 0x7e, 3],
+            [PointR::new(5, -1), PointR::new(-2, 3)],
+        ),
+        (
+            &[0x80, 100, 0x80, 200, 1, 2],
+            [PointR::new(100, 200), PointR::new(1, 2)],
+        ),
+        (
+            &[0x40, 0xbf, 0xff, 0xc0, 0x00, 0x3f],
+            [PointR::new(-64, 16383), PointR::new(-16384, 63)],
+        ),
+    ];
+    for (bytes, expected) in cases {
+        let mut data = 2u32.to_le_bytes().to_vec();
+        data.extend_from_slice(bytes);
+        data.resize(data.len().next_multiple_of(4), 0);
+        let stream = emf_plus_stream(&emf_plus_record(0x400D, 0x0800, &data));
+        let EmfPlusBody::Points(points) = stream.records()[0].body() else {
+            panic!("expected EmfPlusDrawLines points");
+        };
+        assert_eq!(points.points, EmfPlusPointData::Relative(expected.to_vec()));
+
+        let mut encoded = Vec::new();
+        for point in expected {
+            point.write_to(&mut encoded).unwrap();
+        }
+        assert_eq!(encoded, *bytes);
+    }
+}
+
+#[test]
+fn emf_plus_draw_lines_rejects_a_truncated_relative_coordinate() {
+    let data = [2, 0, 0, 0, 5, 0x7f, 1, 0x80];
+    let stream = emf_plus_stream(&emf_plus_record(0x400D, 0x0800, &data));
+    assert_eq!(stream.records()[0].body(), EmfPlusBody::Unknown);
 }
 
 #[test]
