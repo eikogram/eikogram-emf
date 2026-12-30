@@ -874,7 +874,7 @@ pub struct BltRecord {
     pub destination_y: i16,
     /// Destination x coordinate.
     pub destination_x: i16,
-    /// Reserved word, zero when absent. BitBlt and DibBitBlt omit it with a source bitmap.
+    /// Reserved word, zero when absent. Records with a source bitmap omit it.
     pub reserved: u16,
     /// Scan count of a `META_SETDIBTODEV` record.
     pub scan_count: Option<u16>,
@@ -1107,7 +1107,13 @@ impl WmfRecord {
                     16 + record.bitmap.len()
                 }
             }
-            Self::StretchBlt(record) | Self::DibStretchBlt(record) => 22 + record.bitmap.len(),
+            Self::StretchBlt(record) | Self::DibStretchBlt(record) => {
+                if record.bitmap.is_empty() {
+                    22
+                } else {
+                    20 + record.bitmap.len()
+                }
+            }
             Self::SetDibToDev(record) => 18 + record.bitmap.len(),
             Self::StretchDib(record) => 22 + record.bitmap.len(),
             Self::Generic(record) => record.params.len(),
@@ -1553,11 +1559,13 @@ fn write_stretch_blt<W: Write>(out: &mut W, record: &BltRecord) -> io::Result<()
     out.put_i16(record.source_width.unwrap_or_default())?;
     out.put_i16(record.source_y)?;
     out.put_i16(record.source_x)?;
+    if record.bitmap.is_empty() {
+        out.put_u16(record.reserved)?;
+    }
     out.put_i16(record.height)?;
     out.put_i16(record.width)?;
     out.put_i16(record.destination_y)?;
     out.put_i16(record.destination_x)?;
-    out.put_u16(record.reserved)?;
     out.put_bytes(&record.bitmap)
 }
 
@@ -2169,19 +2177,22 @@ fn read_stretch_blt(function: u16, params: &[u8]) -> Option<BltRecord> {
     Some(BltRecord {
         function,
         raster_operation: reader.read_u32().ok()?,
-        color_usage: None,
         source_height: Some(reader.read_i16().ok()?),
         source_width: Some(reader.read_i16().ok()?),
         source_y: reader.read_i16().ok()?,
         source_x: reader.read_i16().ok()?,
+        // Both functions have eleven parameter words when the source is omitted.
+        reserved: if params.len() == 22 {
+            reader.read_u16().ok()?
+        } else {
+            0
+        },
         height: reader.read_i16().ok()?,
         width: reader.read_i16().ok()?,
         destination_y: reader.read_i16().ok()?,
         destination_x: reader.read_i16().ok()?,
-        reserved: reader.read_u16().ok()?,
-        scan_count: None,
-        start_scan: None,
-        bitmap: params[22..].to_vec(),
+        bitmap: reader.take(reader.remaining()).ok()?.to_vec(),
+        ..Default::default()
     })
 }
 
