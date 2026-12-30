@@ -63,33 +63,61 @@ impl PointS {
         out.put_i16(self.y)
     }
 }
-/// An 8-bit signed point, the `EmfPlusPointR` relative coordinate of
+/// A pair of signed 7-bit or 15-bit displacements, the `EmfPlusPointR` of
 /// MS-EMFPLUS section 2.2.2.37.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PointR {
     /// Horizontal displacement.
-    pub x: i8,
+    pub x: i16,
     /// Vertical displacement.
-    pub y: i8,
+    pub y: i16,
 }
 
 impl PointR {
-    /// Size of the wire form, in bytes.
-    pub const SIZE: usize = 2;
+    /// Minimum wire size in bytes, when both displacements fit in 7 bits.
+    pub const MIN_SIZE: usize = 2;
+    /// The short form's size in bytes. A point can occupy up to four bytes.
+    #[deprecated(note = "Use MIN_SIZE for the minimum encoded length")]
+    pub const SIZE: usize = Self::MIN_SIZE;
     /// Builds a point from its displacements.
-    pub const fn new(x: i8, y: i8) -> Self {
+    pub const fn new(x: i16, y: i16) -> Self {
         Self { x, y }
     }
     /// Reads an `EmfPlusPointR` field.
     pub(crate) fn read(reader: &mut Reader<'_>) -> Result<Self, ParseError> {
-        let x = reader.read_i8()?;
-        let y = reader.read_i8()?;
+        let x = Self::read_coordinate(reader)?;
+        let y = Self::read_coordinate(reader)?;
         Ok(Self { x, y })
     }
+
+    fn read_coordinate(reader: &mut Reader<'_>) -> Result<i16, ParseError> {
+        let first = reader.read_i8()?;
+        // Bit 7 selects a second byte. Sign-extend bit 6 of the first byte.
+        let high = i16::from((first << 1) >> 1);
+        if first < 0 {
+            Ok((high << 8) | i16::from(reader.read_u8()?))
+        } else {
+            Ok(high)
+        }
+    }
+
     /// Writes an `EmfPlusPointR` field.
+    ///
+    /// Returns `InvalidInput` if either displacement falls outside -16384..=16383.
     pub fn write_to<W: Write>(&self, out: &mut W) -> io::Result<()> {
-        out.put_u8(self.x as u8)?;
-        out.put_u8(self.y as u8)
+        for value in [self.x, self.y] {
+            if (-64..=63).contains(&value) {
+                out.put_u8(value as u8 & 0x7f)?;
+            } else if (-16384..=16383).contains(&value) {
+                out.write_all(&(value as u16 | 0x8000).to_be_bytes())?;
+            } else {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "EmfPlusPointR displacement exceeds 15 signed bits",
+                ));
+            }
+        }
+        Ok(())
     }
 }
 /// A single-precision point, the `EmfPlusPointF` object of MS-EMFPLUS

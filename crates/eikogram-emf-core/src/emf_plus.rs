@@ -1083,7 +1083,7 @@ fn read_point_data(
 ) -> Option<EmfPlusPointData> {
     let count = usize::try_from(count).ok()?;
     if record.relative() {
-        read_values(reader, count, PointR::SIZE, PointR::read).map(EmfPlusPointData::Relative)
+        read_values(reader, count, PointR::MIN_SIZE, PointR::read).map(EmfPlusPointData::Relative)
     } else if record.compressed() {
         read_values(reader, count, PointS::SIZE, PointS::read).map(EmfPlusPointData::Compressed)
     } else {
@@ -1346,7 +1346,7 @@ fn flag_value(record: &EmfPlusRecord) -> EmfPlusFlagValue {
     }
 }
 
-/// Reads `count` values of `element_size` bytes, bounding the allocation by
+/// Reads `count` values of at least `element_size` bytes, bounding the allocation by
 /// the bytes that are actually left.
 fn read_values<T>(
     reader: &mut Reader<'_>,
