@@ -781,6 +781,28 @@ fn decode_payload<T: crate::emf::records::EmfPayload>(record_type: u32, payload:
         .unwrap_or_else(|| panic!("payload of record type {record_type} did not decode"))
 }
 
+#[test]
+fn eof_reads_all_palette_entries_at_record_relative_offsets() {
+    for offset in [16_u32, 20] {
+        let mut payload = 3_u32.to_le_bytes().to_vec();
+        payload.extend_from_slice(&offset.to_le_bytes());
+        if offset == 20 {
+            payload.extend_from_slice(&[0; 4]);
+        }
+        // Each entry stores the reserved byte followed by blue, green and red.
+        payload.extend_from_slice(&[0, 3, 2, 1, 0, 6, 5, 4, 0, 9, 8, 7]);
+        payload.extend_from_slice(&(offset + 12 + 4).to_le_bytes());
+
+        let eof: crate::emf::records::EofRecord = decode_payload(crate::emf::EMR_EOF, &payload);
+        let colors: Vec<_> = eof
+            .palette_entries()
+            .iter()
+            .map(|entry| (entry.red, entry.green, entry.blue))
+            .collect();
+        assert_eq!(colors, [(1, 2, 3), (4, 5, 6), (7, 8, 9)], "offset {offset}");
+    }
+}
+
 /// Builds the payload of an `EMR_EXTTEXTOUTW` record by hand.
 ///
 /// MS-EMF section 2.3.5.8: bounds, graphics mode, two scales, then the

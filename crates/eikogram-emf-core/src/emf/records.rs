@@ -1205,6 +1205,9 @@ pub struct EofRecord {
 }
 
 impl EofRecord {
+    /// The entry count and offset precede the palette buffer in the payload.
+    const HEAD: usize = 8;
+
     /// Decodes the palette entries named by `palette_entry_count`.
     ///
     /// Entries that fall outside the record are omitted, so a corrupt count
@@ -1212,7 +1215,7 @@ impl EofRecord {
     pub fn palette_entries(&self) -> Vec<LogPaletteEntry> {
         let offset = usize::try_from(self.off_palette_entries)
             .ok()
-            .map(|value| value.saturating_sub(8))
+            .map(|value| value.saturating_sub(crate::emf::RECORD_HEADER_SIZE + Self::HEAD))
             .unwrap_or(0);
         let Some(body) = self.palette_buffer.get(offset..) else {
             return Vec::new();
@@ -2328,8 +2331,7 @@ impl EmfPayload for ExtCreatePenRecord {
 
 impl EmfPayload for EofRecord {
     fn decode(payload: &[u8]) -> Option<Self> {
-        const HEAD: usize = 8;
-        let (head, body) = split_head(payload, HEAD)?;
+        let (head, body) = split_head(payload, Self::HEAD)?;
         let mut reader = Reader::new(head);
         let palette_entry_count = reader.read_u32().ok()?;
         let off_palette_entries = reader.read_u32().ok()?;
@@ -2352,7 +2354,7 @@ impl EmfPayload for EofRecord {
     }
 
     fn encoded_len(&self) -> usize {
-        8 + self.palette_buffer.len() + 4
+        Self::HEAD + self.palette_buffer.len() + 4
     }
 }
 
