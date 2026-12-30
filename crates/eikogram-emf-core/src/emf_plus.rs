@@ -123,6 +123,10 @@ pub const EMF_PLUS_OFFSET_CLIP: u16 = 0x4035;
 pub const EMF_PLUS_DRAW_DRIVER_STRING: u16 = 0x4036;
 /// `EmfPlusSerializableObject`.
 pub const EMF_PLUS_SERIALIZABLE_OBJECT: u16 = 0x4038;
+/// `EmfPlusSetTSGraphics`.
+pub const EMF_PLUS_SET_TS_GRAPHICS: u16 = 0x4039;
+/// `EmfPlusSetTSClip`.
+pub const EMF_PLUS_SET_TS_CLIP: u16 = 0x403A;
 
 /// Length of the type, flags, size and data-size fields of every EMF+ record.
 pub const RECORD_HEADER_SIZE: usize = 12;
@@ -159,6 +163,10 @@ pub enum EmfPlusBodyKind {
     Object,
     /// An `EmfPlusSerializableObject` body.
     SerializableObject,
+    /// An `EmfPlusSetTSGraphics` body.
+    SetTsGraphics,
+    /// An `EmfPlusSetTSClip` body.
+    SetTsClip,
     /// An `EmfPlusClear` body.
     Clear,
     /// A point-array drawing record body.
@@ -501,6 +509,16 @@ pub const RECORD_TYPES: &[EmfPlusRecordType] = &[
         name: "EmfPlusSerializableObject",
         body: EmfPlusBodyKind::SerializableObject,
     },
+    EmfPlusRecordType {
+        code: EMF_PLUS_SET_TS_GRAPHICS,
+        name: "EmfPlusSetTSGraphics",
+        body: EmfPlusBodyKind::SetTsGraphics,
+    },
+    EmfPlusRecordType {
+        code: EMF_PLUS_SET_TS_CLIP,
+        name: "EmfPlusSetTSClip",
+        body: EmfPlusBodyKind::SetTsClip,
+    },
 ];
 
 impl EmfPlusRecordType {
@@ -602,7 +620,13 @@ impl EmfPlusRecord {
 
     /// True when the record's C flag selects the compressed coordinate form.
     pub fn compressed(&self) -> bool {
-        self.flags & FLAG_COMPRESSED != 0
+        // In SetTSClip, bit 14 belongs to the rectangle count.
+        let mask = if self.record_type == EMF_PLUS_SET_TS_CLIP {
+            0x8000
+        } else {
+            FLAG_COMPRESSED
+        };
+        self.flags & mask != 0
     }
 
     /// True when the record's P flag selects relative point coordinates.
@@ -671,6 +695,12 @@ impl EmfPlusRecord {
             EmfPlusBodyKind::SerializableObject => {
                 read_serializable_object(self, &mut reader).map(EmfPlusBody::SerializableObject)
             }
+            EmfPlusBodyKind::SetTsGraphics => {
+                read_ts_graphics(self, &mut reader).map(EmfPlusBody::SetTsGraphics)
+            }
+            EmfPlusBodyKind::SetTsClip => {
+                read_ts_clip(self, &mut reader).map(EmfPlusBody::SetTsClip)
+            }
             EmfPlusBodyKind::FlagValue => Some(EmfPlusBody::FlagValue(flag_value(self))),
             EmfPlusBodyKind::Undecoded => None,
         };
@@ -730,6 +760,10 @@ pub enum EmfPlusBody {
     Object(EmfPlusObjectBody),
     /// An `EmfPlusSerializableObject` record.
     SerializableObject(EmfPlusSerializableObject),
+    /// An `EmfPlusSetTSGraphics` record.
+    SetTsGraphics(EmfPlusSetTsGraphics),
+    /// An `EmfPlusSetTSClip` record.
+    SetTsClip(EmfPlusSetTsClip),
     /// An `EmfPlusSetRenderingOrigin` record.
     RenderingOrigin(EmfPlusRenderingOrigin),
     /// A record that saves, restores or brackets graphics state under a
@@ -930,6 +964,58 @@ pub struct EmfPlusSerializableObject {
     pub total_object_size: u32,
     /// The serialized object data.
     pub data: Vec<u8>,
+}
+
+/// Terminal server graphics state (MS-EMFPLUS section 2.3.8.2).
+#[derive(Debug, Clone, PartialEq)]
+pub struct EmfPlusSetTsGraphics {
+    /// Anti-aliasing mode.
+    pub anti_alias_mode: u8,
+    /// Text rendering hint.
+    pub text_render_hint: u8,
+    /// Compositing mode.
+    pub compositing_mode: u8,
+    /// Compositing quality.
+    pub compositing_quality: u8,
+    /// Horizontal rendering origin.
+    pub render_origin_x: i16,
+    /// Vertical rendering origin.
+    pub render_origin_y: i16,
+    /// Text contrast.
+    pub text_contrast: u16,
+    /// Image interpolation filter.
+    pub filter_type: u8,
+    /// Pixel offset mode.
+    pub pixel_offset: u8,
+    /// World-to-device transformation matrix.
+    pub world_to_device: XForm,
+    /// The V flag indicates a palette of basic VGA colors.
+    pub vga_palette: bool,
+    /// The palette carried when the T flag is set.
+    pub palette: Option<EmfPlusPalette>,
+}
+
+/// An `EmfPlusPalette` (MS-EMFPLUS section 2.2.2.28).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmfPlusPalette {
+    /// Palette style flags.
+    pub style_flags: u32,
+    /// ARGB colors in palette order.
+    pub entries: Vec<u32>,
+}
+
+/// Terminal server clipping rectangles (MS-EMFPLUS section 2.3.8.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EmfPlusSetTsClip {
+    /// Absolute 16-bit rectangles with the C flag clear.
+    Rects(Vec<RectC>),
+    /// The C flag selects a delta stream whose initial reference is unspecified.
+    Compressed {
+        /// Number of rectangles in the low 15 flag bits.
+        count: u16,
+        /// Encoded rectangle bytes in wire order.
+        data: Vec<u8>,
+    },
 }
 
 /// An `EmfPlusSetPageTransform` record.
@@ -1332,6 +1418,58 @@ fn read_serializable_object(
         total_object_size: reader.read_u32().ok()?,
         data: reader.take(reader.remaining()).ok()?.to_vec(),
     })
+}
+
+fn read_ts_graphics(
+    record: &EmfPlusRecord,
+    reader: &mut Reader<'_>,
+) -> Option<EmfPlusSetTsGraphics> {
+    if record.data_size as usize != reader.remaining() {
+        return None;
+    }
+    let graphics = EmfPlusSetTsGraphics {
+        anti_alias_mode: reader.read_u8().ok()?,
+        text_render_hint: reader.read_u8().ok()?,
+        compositing_mode: reader.read_u8().ok()?,
+        compositing_quality: reader.read_u8().ok()?,
+        render_origin_x: reader.read_i16().ok()?,
+        render_origin_y: reader.read_i16().ok()?,
+        text_contrast: reader.read_u16().ok()?,
+        filter_type: reader.read_u8().ok()?,
+        pixel_offset: reader.read_u8().ok()?,
+        world_to_device: read_xform(reader)?,
+        vga_palette: record.flags & 2 != 0,
+        palette: if record.flags & 1 != 0 {
+            let style_flags = reader.read_u32().ok()?;
+            let count = usize::try_from(reader.read_u32().ok()?).ok()?;
+            let entries = read_values(reader, count, 4, |r| r.read_u32())?;
+            Some(EmfPlusPalette {
+                style_flags,
+                entries,
+            })
+        } else {
+            None
+        },
+    };
+    (reader.remaining() == 0).then_some(graphics)
+}
+
+fn read_ts_clip(record: &EmfPlusRecord, reader: &mut Reader<'_>) -> Option<EmfPlusSetTsClip> {
+    let count = record.flags & 0x7FFF;
+    let rect_size = if record.compressed() { 4 } else { RectC::SIZE };
+    let size = usize::from(count) * rect_size;
+    if record.data_size as usize != size || reader.remaining() != size {
+        return None;
+    }
+    if record.compressed() {
+        Some(EmfPlusSetTsClip::Compressed {
+            count,
+            data: record.data.clone(),
+        })
+    } else {
+        read_values(reader, usize::from(count), RectC::SIZE, RectC::read)
+            .map(EmfPlusSetTsClip::Rects)
+    }
 }
 
 /// The parameter a state record carries in its flags field, with the mask

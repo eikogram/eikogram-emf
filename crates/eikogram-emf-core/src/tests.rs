@@ -1701,6 +1701,119 @@ fn emf_plus_draw_lines_rejects_a_truncated_relative_coordinate() {
 }
 
 #[test]
+fn emf_plus_set_ts_graphics_decodes_state_with_and_without_a_palette() {
+    use crate::emf_plus::{EmfPlusPalette, EmfPlusSetTsGraphics};
+
+    let mut data = vec![1, 2, 3, 4, 0xfe, 0xff, 6, 0, 0x23, 1, 7, 8];
+    for value in [1.0_f32, 2.0, 3.0, 4.0, -5.0, 6.0] {
+        data.extend_from_slice(&value.to_le_bytes());
+    }
+    let mut bytes = emf_plus_record(0x4039, 0, &data);
+    push_emf_plus_record(&mut bytes, 0x4039, 2, &data);
+    for value in [4_u32, 2, 0xff112233, 0x80445566] {
+        data.extend_from_slice(&value.to_le_bytes());
+    }
+    push_emf_plus_record(&mut bytes, 0x4039, 1, &data);
+    let stream = emf_plus_stream(&bytes);
+    let state = EmfPlusSetTsGraphics {
+        anti_alias_mode: 1,
+        text_render_hint: 2,
+        compositing_mode: 3,
+        compositing_quality: 4,
+        render_origin_x: -2,
+        render_origin_y: 6,
+        text_contrast: 0x123,
+        filter_type: 7,
+        pixel_offset: 8,
+        world_to_device: XForm {
+            m11: 1.0,
+            m12: 2.0,
+            m21: 3.0,
+            m22: 4.0,
+            dx: -5.0,
+            dy: 6.0,
+        },
+        vga_palette: false,
+        palette: None,
+    };
+    assert_eq!(
+        stream.records()[0].body(),
+        EmfPlusBody::SetTsGraphics(state.clone())
+    );
+    assert_eq!(
+        stream.records()[1].body(),
+        EmfPlusBody::SetTsGraphics(EmfPlusSetTsGraphics {
+            vga_palette: true,
+            ..state.clone()
+        })
+    );
+    assert_eq!(
+        stream.records()[2].body(),
+        EmfPlusBody::SetTsGraphics(EmfPlusSetTsGraphics {
+            palette: Some(EmfPlusPalette {
+                style_flags: 4,
+                entries: vec![0xff112233, 0x80445566]
+            }),
+            ..state
+        })
+    );
+    assert_eq!(stream.to_bytes(), bytes);
+}
+
+#[test]
+fn emf_plus_set_ts_clip_reads_rectangles_and_preserves_compressed_data() {
+    use crate::emf_plus::EmfPlusSetTsClip;
+    use crate::geom::RectC;
+
+    let mut bytes = emf_plus_record(
+        0x403a,
+        2,
+        &[255, 255, 2, 0, 3, 0, 4, 0, 5, 0, 254, 255, 7, 0, 8, 0],
+    );
+    let packed = [0x81, 0xfe, 0x83, 0x84];
+    push_emf_plus_record(&mut bytes, 0x403a, 0x8001, &packed);
+    let stream = emf_plus_stream(&bytes);
+    assert!(!stream.records()[0].compressed());
+    assert!(stream.records()[1].compressed());
+    assert_eq!(
+        stream.records()[0].body(),
+        EmfPlusBody::SetTsClip(EmfPlusSetTsClip::Rects(vec![
+            RectC::new(-1, 2, 3, 4),
+            RectC::new(5, -2, 7, 8)
+        ]))
+    );
+    assert_eq!(
+        stream.records()[1].body(),
+        EmfPlusBody::SetTsClip(EmfPlusSetTsClip::Compressed {
+            count: 1,
+            data: packed.to_vec()
+        })
+    );
+    assert_eq!(stream.to_bytes(), bytes);
+}
+
+#[test]
+fn emf_plus_set_ts_rejects_mismatched_lengths_and_counts() {
+    let mut bytes = Vec::new();
+    push_emf_plus_record(&mut bytes, 0x4039, 0, &[0; 32]);
+    push_emf_plus_record(&mut bytes, 0x4039, 0, &[0; 40]);
+    push_emf_plus_record(&mut bytes, 0x4039, 1, &[0; 36]);
+    let mut palette = [0; 44];
+    palette[40..].copy_from_slice(&u32::MAX.to_le_bytes());
+    push_emf_plus_record(&mut bytes, 0x4039, 1, &palette);
+    push_emf_plus_record(&mut bytes, 0x403a, 2, &[0; 8]);
+    push_emf_plus_record(&mut bytes, 0x403a, 0x8001, &[0; 8]);
+    let mut short = emf_plus_record(0x403a, 0x8001, &[0; 4]);
+    short[8..12].copy_from_slice(&0u32.to_le_bytes());
+    bytes.extend(short);
+    let stream = emf_plus_stream(&bytes);
+    for record in stream.records() {
+        assert_eq!(record.body(), EmfPlusBody::Unknown);
+    }
+    assert_eq!(stream.to_bytes(), bytes);
+}
+
+#[test]
 fn decodes_the_emf_plus_state_and_transform_records() {
     let mut bytes = Vec::new();
     push_emf_plus_record(&mut bytes, 0x402A, 0, &[0; 24]); // SetWorldTransform
