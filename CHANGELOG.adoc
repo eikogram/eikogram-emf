@@ -67,6 +67,9 @@ The first stable release. Only `eikogram-emf-core` `0.1.0` was published before 
 * `META_RESIZEPALETTE` reads a 16-bit entry count.
 * `META_SETBKMODE`, `META_SETMAPMODE`, `META_SETROP2` and `META_SETPOLYFILLMODE`
   decode when words such as the optional reserved one follow the mode.
+* `EofRecord::palette_entries()` returns every entry; it dropped the first two.
+* EMF+ relative points are read as the 7-bit or 15-bit signed integers MS-EMFPLUS
+  stores, so `PointR` holds `i16` values.
 * EMF+ drawing records take their pen or object from the record's flags. Only fill
   records open with a brush id, now `brush_id: Option<u32>`.
 * `META_CREATEPENINDIRECT` is `0x02FA` and `META_ROUNDRECT` is `0x061C`, as MS-WMF
