@@ -713,6 +713,9 @@ pub struct ExtFloodFillRecord {
     pub point: PointS,
 }
 
+/// Fixed parameters preceding the bitmap, excluding the WMF record header.
+const PATTERN_BRUSH_PARAMS_SIZE: usize = 32;
+
 /// `META_CREATEPATTERNBRUSH`: a brush definition and its bitmap bits.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PatternBrushRecord {
@@ -1081,7 +1084,9 @@ impl WmfRecord {
             | Self::SelectPalette(record) => 2 + record.tail.len(),
             Self::FillRegion(record) => 4 + record.tail.len(),
             Self::FrameRegion(record) => 8 + record.tail.len(),
-            Self::CreatePatternBrush(record) => 38 + record.pattern.len() + record.tail.len(),
+            Self::CreatePatternBrush(record) => {
+                PATTERN_BRUSH_PARAMS_SIZE + record.pattern.len() + record.tail.len()
+            }
             Self::DibCreatePatternBrush(record) => 4 + record.target.len(),
             Self::CreateFontIndirect(record) => 50 + record.tail.len(),
             Self::Escape(record) => {
@@ -1941,12 +1946,10 @@ fn read_frame_region(function: u16, params: &[u8]) -> Option<FrameRegionRecord> 
 /// Reads a `META_CREATEPATTERNBRUSH` record.
 ///
 /// The pattern's length follows from its declared width, height, planes and
-/// bits-per-pixel, so a record whose length disagrees is left generic.
+/// bits-per-pixel, so a truncated pattern is left generic.
 fn read_pattern_brush(function: u16, params: &[u8]) -> Option<Box<PatternBrushRecord>> {
-    if params.len() < 38 {
-        return None;
-    }
-    let mut reader = Reader::new(params);
+    let (head, body) = params.split_at_checked(PATTERN_BRUSH_PARAMS_SIZE)?;
+    let mut reader = Reader::new(head);
     let style = reader.read_i16().ok()?;
     let width = reader.read_i16().ok()?;
     let height = reader.read_i16().ok()?;
@@ -1959,11 +1962,7 @@ fn read_pattern_brush(function: u16, params: &[u8]) -> Option<Box<PatternBrushRe
     reserved_tail.copy_from_slice(reader.take(18).ok()?);
     let length = pattern_length(width, height, planes, bits_pixel)?;
     let needed = usize::try_from(length).ok()?;
-    if needed > params.len() - 38 {
-        return None;
-    }
-    let mut pattern_reader = Reader::new(&params[38..]);
-    let pattern = pattern_reader.take(needed).ok()?.to_vec();
+    let (pattern, tail) = body.split_at_checked(needed)?;
     Some(Box::new(PatternBrushRecord {
         function,
         style,
@@ -1974,8 +1973,8 @@ fn read_pattern_brush(function: u16, params: &[u8]) -> Option<Box<PatternBrushRe
         bits_pixel,
         reserved,
         reserved_tail,
-        pattern,
-        tail: params[38 + needed..].to_vec(),
+        pattern: pattern.to_vec(),
+        tail: tail.to_vec(),
     }))
 }
 
