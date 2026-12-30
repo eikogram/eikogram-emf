@@ -484,15 +484,6 @@ pub struct ColorRecord {
     pub color: ColorRef,
 }
 
-/// A record whose only parameter is one 16-bit mode value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct ModeRecord {
-    /// The full function code as it was read.
-    pub function: u16,
-    /// Mode value, an enumeration value of the record's own type.
-    pub value: u16,
-}
-
 /// A record whose only parameter is one 16-bit object-table index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ObjectRecord {
@@ -540,6 +531,17 @@ pub struct ModeTailRecord {
     /// Mode value, an enumeration value of the record's own type.
     pub value: u16,
     /// Bytes after the mode value.
+    pub tail: Vec<u8>,
+}
+
+/// `META_RESIZEPALETTE`: the entry count the current palette changes to.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ResizePaletteRecord {
+    /// The full function code as it was read.
+    pub function: u16,
+    /// Number of entries the palette has afterwards.
+    pub entry_count: u16,
+    /// Bytes after the count.
     pub tail: Vec<u8>,
 }
 
@@ -889,7 +891,11 @@ pub struct BltRecord {
 /// Variants whose parameters the model decodes carry the decoded fields; every
 /// other record type is kept as a [`GenericRecord`] with its function code,
 /// size and parameter bytes intact.
+///
+/// Non-exhaustive: a later minor version can decode more record types, so a
+/// `match` needs a `_` arm.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum WmfRecord {
     /// `META_EOF`: the last record of the metafile.
     Eof(EofRecord),
@@ -925,13 +931,13 @@ pub enum WmfRecord {
     /// `META_SETBKCOLOR`: the background colour.
     SetBkColor(ColorRecord),
     /// `META_SETBKMODE`: the background mix mode.
-    SetBkMode(ModeRecord),
+    SetBkMode(ModeTailRecord),
     /// `META_SETMAPMODE`: the mapping mode.
-    SetMapMode(ModeRecord),
+    SetMapMode(ModeTailRecord),
     /// `META_SETROP2`: the binary raster operation.
-    SetRop2(ModeRecord),
+    SetRop2(ModeTailRecord),
     /// `META_SETPOLYFILLMODE`: the polygon fill mode.
-    SetPolyFillMode(ModeRecord),
+    SetPolyFillMode(ModeTailRecord),
     /// `META_SELECTOBJECT`: make an object current.
     SelectObject(ObjectRecord),
     /// `META_DELETEOBJECT`: free an object-table slot.
@@ -997,7 +1003,7 @@ pub enum WmfRecord {
     /// `META_SELECTPALETTE`: make a palette current.
     SelectPalette(ObjectTailRecord),
     /// `META_RESIZEPALETTE`: grow or shrink a palette.
-    ResizePalette(U32Record),
+    ResizePalette(ResizePaletteRecord),
     /// `META_REALIZEPALETTE`: map palette entries.
     RealizePalette(EmptyRecord),
     /// `META_CREATEPATTERNBRUSH`: create a pattern brush.
@@ -1046,10 +1052,6 @@ impl WmfRecord {
             Self::RoundRect(_) => RectS::SIZE + SizeS::SIZE,
             Self::SetPixel(_) => ColorRef::SIZE + PointS::SIZE,
             Self::SetBkColor(_) => ColorRef::SIZE,
-            Self::SetBkMode(_)
-            | Self::SetMapMode(_)
-            | Self::SetRop2(_)
-            | Self::SetPolyFillMode(_) => 2,
             Self::SelectObject(_) | Self::DeleteObject(_) => 2,
             Self::CreatePenIndirect(_) => LogPenWmf::SIZE,
             Self::CreateBrushIndirect(_) => LogBrush::SIZE,
@@ -1071,11 +1073,16 @@ impl WmfRecord {
             Self::SaveDc(record) | Self::SetRelAbs(record) | Self::RealizePalette(record) => {
                 record.tail.len()
             }
-            Self::RestoreDc(record)
+            Self::SetBkMode(record)
+            | Self::SetMapMode(record)
+            | Self::SetRop2(record)
+            | Self::SetPolyFillMode(record)
+            | Self::RestoreDc(record)
             | Self::SetStretchBltMode(record)
             | Self::SetTextAlign(record)
             | Self::SetTextCharExtra(record) => 2 + record.tail.len(),
-            Self::SetMapperFlags(record) | Self::ResizePalette(record) => 4 + record.tail.len(),
+            Self::ResizePalette(record) => 2 + record.tail.len(),
+            Self::SetMapperFlags(record) => 4 + record.tail.len(),
             Self::SetTextColor(record) => ColorRef::SIZE + record.tail.len(),
             Self::SetTextJustification(record) | Self::SetLayout(record) => 4 + record.tail.len(),
             Self::InvertRegion(record)
@@ -1157,10 +1164,6 @@ impl WmfRecord {
                 out.put_i16(record.point.x)
             }
             Self::SetBkColor(record) => record.color.write_to(out),
-            Self::SetBkMode(record) => out.put_u16(record.value),
-            Self::SetMapMode(record) => out.put_u16(record.value),
-            Self::SetRop2(record) => out.put_u16(record.value),
-            Self::SetPolyFillMode(record) => out.put_u16(record.value),
             Self::SelectObject(record) => out.put_u16(record.object_index),
             Self::DeleteObject(record) => out.put_u16(record.object_index),
             Self::CreatePenIndirect(record) => record.pen.write_to(out),
@@ -1215,14 +1218,22 @@ impl WmfRecord {
             Self::SaveDc(record) | Self::SetRelAbs(record) | Self::RealizePalette(record) => {
                 out.put_bytes(&record.tail)
             }
-            Self::RestoreDc(record)
+            Self::SetBkMode(record)
+            | Self::SetMapMode(record)
+            | Self::SetRop2(record)
+            | Self::SetPolyFillMode(record)
+            | Self::RestoreDc(record)
             | Self::SetStretchBltMode(record)
             | Self::SetTextAlign(record)
             | Self::SetTextCharExtra(record) => {
                 out.put_u16(record.value)?;
                 out.put_bytes(&record.tail)
             }
-            Self::SetMapperFlags(record) | Self::ResizePalette(record) => {
+            Self::ResizePalette(record) => {
+                out.put_u16(record.entry_count)?;
+                out.put_bytes(&record.tail)
+            }
+            Self::SetMapperFlags(record) => {
                 out.put_u32(record.value)?;
                 out.put_bytes(&record.tail)
             }
@@ -1438,11 +1449,11 @@ macro_rules! wmf_records {
 wmf_records! {
     SaveDc => META_SAVEDC, "META_SAVEDC", read_empty;
     RealizePalette => META_REALIZEPALETTE, "META_REALIZEPALETTE", read_empty;
-    SetBkMode => META_SETBKMODE, "META_SETBKMODE", read_mode;
-    SetMapMode => META_SETMAPMODE, "META_SETMAPMODE", read_mode;
-    SetRop2 => META_SETROP2, "META_SETROP2", read_mode;
+    SetBkMode => META_SETBKMODE, "META_SETBKMODE", read_mode_tail;
+    SetMapMode => META_SETMAPMODE, "META_SETMAPMODE", read_mode_tail;
+    SetRop2 => META_SETROP2, "META_SETROP2", read_mode_tail;
     SetRelAbs => META_SETRELABS, "META_SETRELABS", read_empty;
-    SetPolyFillMode => META_SETPOLYFILLMODE, "META_SETPOLYFILLMODE", read_mode;
+    SetPolyFillMode => META_SETPOLYFILLMODE, "META_SETPOLYFILLMODE", read_mode_tail;
     SetStretchBltMode => META_SETSTRETCHBLTMODE, "META_SETSTRETCHBLTMODE", read_mode_tail;
     SetTextCharExtra => META_SETTEXTCHAREXTRA, "META_SETTEXTCHAREXTRA", read_mode_tail;
     RestoreDc => META_RESTOREDC, "META_RESTOREDC", read_mode_tail;
@@ -1451,7 +1462,7 @@ wmf_records! {
     SelectClipRegion => META_SELECTCLIPREGION, "META_SELECTCLIPREGION", read_object_tail;
     SelectObject => META_SELECTOBJECT, "META_SELECTOBJECT", read_object;
     SetTextAlign => META_SETTEXTALIGN, "META_SETTEXTALIGN", read_mode_tail;
-    ResizePalette => META_RESIZEPALETTE, "META_RESIZEPALETTE", read_u32;
+    ResizePalette => META_RESIZEPALETTE, "META_RESIZEPALETTE", read_resize_palette;
     DibCreatePatternBrush => META_DIBCREATEPATTERNBRUSH, "META_DIBCREATEPATTERNBRUSH", read_dib_brush;
     SetLayout => META_SETLAYOUT, "META_SETLAYOUT", read_pair;
     DeleteObject => META_DELETEOBJECT, "META_DELETEOBJECT", read_object;
@@ -1739,17 +1750,6 @@ fn read_color(function: u16, params: &[u8]) -> Option<ColorRecord> {
     })
 }
 
-/// Reads a record whose only parameter is one 16-bit mode value.
-fn read_mode(function: u16, params: &[u8]) -> Option<ModeRecord> {
-    if params.len() != 2 {
-        return None;
-    }
-    Some(ModeRecord {
-        function,
-        value: Reader::new(params).read_u16().ok()?,
-    })
-}
-
 /// Reads a record whose only parameter is one 16-bit object-table index.
 fn read_object(function: u16, params: &[u8]) -> Option<ObjectRecord> {
     if params.len() != 2 {
@@ -1807,6 +1807,16 @@ fn read_object_tail(function: u16, params: &[u8]) -> Option<ObjectTailRecord> {
     Some(ObjectTailRecord {
         function,
         object_index: Reader::new(head).read_u16().ok()?,
+        tail: tail.to_vec(),
+    })
+}
+
+/// Reads a `META_RESIZEPALETTE` record.
+fn read_resize_palette(function: u16, params: &[u8]) -> Option<ResizePaletteRecord> {
+    let (head, tail) = params.split_at_checked(2)?;
+    Some(ResizePaletteRecord {
+        function,
+        entry_count: Reader::new(head).read_u16().ok()?,
         tail: tail.to_vec(),
     })
 }

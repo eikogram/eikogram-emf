@@ -2984,7 +2984,11 @@ macro_rules! emf_records {
         /// Variants whose payload the model decodes carry the decoded fields;
         /// every other record type is kept as a [`Record`] with its type, size
         /// and payload bytes intact.
+        ///
+        /// Non-exhaustive: a later minor version can decode more record types,
+        /// so a `match` needs a `_` arm.
         #[derive(Debug, Clone, PartialEq)]
+        #[non_exhaustive]
         pub enum EmfRecord {
             /// A record type the model has no typed layout for.
             Generic(Record),

@@ -18,10 +18,10 @@ Breaking (major bump):
 * Changing a public signature: parameter or return types, generics, borrowed
   versus owned, the `Result` error type.
 * Adding a variant to a public enum, or a field to a struct with public fields,
-  unless the type is `#[non_exhaustive]`. This includes `ParseError`, `Metafile`,
-  `Format` and the record enums.
-* Changing a typed record's fields, or moving a record type between decoded and
-  generic. Callers match on these.
+  unless the type is `#[non_exhaustive]`. This includes `ParseError`, `Metafile`
+  and `Format`.
+* Changing a typed record's fields, or making a decoded record type generic again.
+  Callers match on these.
 * Making `parse` reject input it accepted before, other than input that
   previously caused a panic or an out-of-bounds read.
 * Making `to_bytes` or `write_to` produce different bytes for a document parsed
@@ -31,6 +31,10 @@ Breaking (major bump):
 Not breaking (minor or patch):
 
 * Adding a public item or method.
+* Decoding a record type that was generic before. The record enums (`WmfRecord`,
+  `EmfRecord`, `EmfPlusBody`, `EmfPlusBodyKind`) are `#[non_exhaustive]` for this:
+  match the types you handle and give every other record a `_` arm, rather than
+  relying on a type staying generic.
 * Accepting input that was rejected before.
 * Fixing a panic, an overflow or an out-of-bounds read.
 * Changing error message text. Match on the variant, not the string.

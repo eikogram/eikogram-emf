@@ -36,6 +36,8 @@ The first stable release. Only `eikogram-emf-core` `0.1.0` was published before 
 
 === Changed
 
+* The record enums (`WmfRecord`, `EmfRecord`, `EmfPlusBody`, `EmfPlusBodyKind`)
+  are `#[non_exhaustive]`, so later minor versions can decode more record types.
 * The crate `emf-core` is now `emf`.
 * The crate `emf` is now `eikogram-emf-core`; the repository URL is
   `eikogram/eikogram-emf`.
@@ -57,6 +59,17 @@ The first stable release. Only `eikogram-emf-core` `0.1.0` was published before 
 * The fuzz target calls `emf::parse` after the crate rename.
 * `META_ROUNDRECT` reads its rectangle bottom-right-top-left, as MS-WMF stores
   it, so the edges are right and the record writes back as it was read.
+* `META_CREATEPATTERNBRUSH` reads the pattern bits after the 32 bytes MS-WMF puts
+  before them, so none are lost on write.
+* `META_BITBLT`, `META_DIBBITBLT`, `META_STRETCHBLT` and `META_DIBSTRETCHBLT` read
+  their reserved word before the destination height, and only without a bitmap.
+* `META_EXTTEXTOUT` reads its rectangle left-top-right-bottom.
+* `META_RESIZEPALETTE` reads a 16-bit entry count.
+* `META_SETBKMODE`, `META_SETMAPMODE`, `META_SETROP2` and `META_SETPOLYFILLMODE`
+  decode when words such as the optional reserved one follow the mode.
+* `EofRecord::palette_entries()` returns every entry; it dropped the first two.
+* EMF+ relative points are read as the 7-bit or 15-bit signed integers MS-EMFPLUS
+  stores, so `PointR` holds `i16` values.
 * EMF+ drawing records take their pen or object from the record's flags. Only fill
   records open with a brush id, now `brush_id: Option<u32>`.
 * `META_CREATEPENINDIRECT` is `0x02FA` and `META_ROUNDRECT` is `0x061C`, as MS-WMF

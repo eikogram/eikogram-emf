@@ -141,7 +141,11 @@ pub const FLAG_OBJECT_ID: u16 = 0x00FF;
 pub const GRAPHICS_SIGNATURE: u32 = 0x0DBC01;
 
 /// The body an EMF+ record type decodes to.
+///
+/// Non-exhaustive: a later minor version can decode more record types, so a
+/// `match` needs a `_` arm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum EmfPlusBodyKind {
     /// An `EmfPlusHeader` record body.
     Header,
@@ -684,7 +688,11 @@ impl EmfPlusRecord {
 }
 
 /// The decoded body of an EMF+ record.
+///
+/// Non-exhaustive: a later minor version can decode more record types, so a
+/// `match` needs a `_` arm.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum EmfPlusBody {
     /// An `EmfPlusHeader` record.
     Header(EmfPlusHeader),
