@@ -87,6 +87,12 @@ pub const META_SELECTPALETTE: u16 = 0x0234;
 pub const META_RESIZEPALETTE: u16 = 0x0139;
 /// `META_REALIZEPALETTE`.
 pub const META_REALIZEPALETTE: u16 = 0x0035;
+/// `META_SETPALENTRIES`.
+pub const META_SETPALENTRIES: u16 = 0x0037;
+/// `META_ANIMATEPALETTE`.
+pub const META_ANIMATEPALETTE: u16 = 0x0436;
+/// `META_CREATEREGION`.
+pub const META_CREATEREGION: u16 = 0x06FF;
 /// `META_INVERTREGION`.
 pub const META_INVERTREGION: u16 = 0x012A;
 /// `META_PAINTREGION`.
@@ -534,6 +540,33 @@ pub struct ModeTailRecord {
     pub tail: Vec<u8>,
 }
 
+/// A WMF palette entry, in red, green, blue, flags order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PaletteEntry {
+    /// Red intensity.
+    pub red: u8,
+    /// Green intensity.
+    pub green: u8,
+    /// Blue intensity.
+    pub blue: u8,
+    /// Palette entry flags.
+    pub flags: u8,
+}
+
+/// The palette shared by `META_CREATEPALETTE`, `META_SETPALENTRIES` and
+/// `META_ANIMATEPALETTE`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PaletteRecord {
+    /// The full function code as it was read.
+    pub function: u16,
+    /// Palette version on creation, or the first entry to change.
+    pub start: u16,
+    /// Entries in palette order.
+    pub entries: Vec<PaletteEntry>,
+    /// Bytes after the entry array.
+    pub tail: Vec<u8>,
+}
+
 /// `META_RESIZEPALETTE`: the entry count the current palette changes to.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ResizePaletteRecord {
@@ -576,6 +609,58 @@ pub struct ObjectTailRecord {
     pub object_index: u16,
     /// Bytes after the index.
     pub tail: Vec<u8>,
+}
+
+const REGION_KIND: u16 = 6;
+const REGION_HEADER_SIZE: usize = 22;
+const SCAN_HEADER_AND_FOOTER_SIZE: usize = 8;
+
+/// A horizontal interval in a WMF region scan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RegionScanLine {
+    /// Left endpoint.
+    pub left: u16,
+    /// Right endpoint.
+    pub right: u16,
+}
+
+/// A band of a WMF region with a common top and bottom.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RegionScan {
+    /// Top edge.
+    pub top: u16,
+    /// Bottom edge.
+    pub bottom: u16,
+    /// Pairs of horizontal endpoints.
+    pub lines: Vec<RegionScanLine>,
+}
+
+/// `META_CREATEREGION`: a bounding rectangle and its scan table.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CreateRegionRecord {
+    /// The full function code as it was read.
+    pub function: u16,
+    /// Unused chain link, retained as read.
+    pub next_in_chain: u16,
+    /// Unused object count, retained as read.
+    pub object_count: u32,
+    /// Signed bounds in left, top, right, bottom order.
+    pub bounds: RectS,
+    /// Scans in the order they appear in the region.
+    pub scans: Vec<RegionScan>,
+    /// Bytes beyond the declared region size.
+    pub tail: Vec<u8>,
+}
+
+impl CreateRegionRecord {
+    fn region_size(&self) -> usize {
+        REGION_HEADER_SIZE
+            + self
+                .scans
+                .iter()
+                .map(|scan| SCAN_HEADER_AND_FOOTER_SIZE + scan.lines.len() * 4)
+                .sum::<usize>()
+    }
 }
 
 /// `META_FRAMEREGION`: a region, a brush and the border's extent.
@@ -990,6 +1075,8 @@ pub enum WmfRecord {
     SetTextJustification(PairRecord),
     /// `META_SETLAYOUT`: the layout direction.
     SetLayout(PairRecord),
+    /// `META_CREATEREGION`: create a region from scans.
+    CreateRegion(CreateRegionRecord),
     /// `META_INVERTREGION`: invert a region.
     InvertRegion(ObjectTailRecord),
     /// `META_PAINTREGION`: paint a region.
@@ -1000,6 +1087,12 @@ pub enum WmfRecord {
     FillRegion(PairRecord),
     /// `META_FRAMEREGION`: draw a border around a region.
     FrameRegion(FrameRegionRecord),
+    /// `META_CREATEPALETTE`: create a logical palette.
+    CreatePalette(PaletteRecord),
+    /// `META_SETPALENTRIES`: set entries in the current palette.
+    SetPalEntries(PaletteRecord),
+    /// `META_ANIMATEPALETTE`: replace entries for palette animation.
+    AnimatePalette(PaletteRecord),
     /// `META_SELECTPALETTE`: make a palette current.
     SelectPalette(ObjectTailRecord),
     /// `META_RESIZEPALETTE`: grow or shrink a palette.
@@ -1081,6 +1174,9 @@ impl WmfRecord {
             | Self::SetStretchBltMode(record)
             | Self::SetTextAlign(record)
             | Self::SetTextCharExtra(record) => 2 + record.tail.len(),
+            Self::CreatePalette(record)
+            | Self::SetPalEntries(record)
+            | Self::AnimatePalette(record) => 4 + record.entries.len() * 4 + record.tail.len(),
             Self::ResizePalette(record) => 2 + record.tail.len(),
             Self::SetMapperFlags(record) => 4 + record.tail.len(),
             Self::SetTextColor(record) => ColorRef::SIZE + record.tail.len(),
@@ -1089,6 +1185,7 @@ impl WmfRecord {
             | Self::PaintRegion(record)
             | Self::SelectClipRegion(record)
             | Self::SelectPalette(record) => 2 + record.tail.len(),
+            Self::CreateRegion(record) => record.region_size() + record.tail.len(),
             Self::FillRegion(record) => 4 + record.tail.len(),
             Self::FrameRegion(record) => 8 + record.tail.len(),
             Self::CreatePatternBrush(record) => {
@@ -1229,6 +1326,16 @@ impl WmfRecord {
                 out.put_u16(record.value)?;
                 out.put_bytes(&record.tail)
             }
+            Self::CreatePalette(record)
+            | Self::SetPalEntries(record)
+            | Self::AnimatePalette(record) => {
+                out.put_u16(record.start)?;
+                out.put_u16(record.entries.len() as u16)?;
+                for entry in &record.entries {
+                    out.put_bytes(&[entry.red, entry.green, entry.blue, entry.flags])?;
+                }
+                out.put_bytes(&record.tail)
+            }
             Self::ResizePalette(record) => {
                 out.put_u16(record.entry_count)?;
                 out.put_bytes(&record.tail)
@@ -1253,6 +1360,7 @@ impl WmfRecord {
                 out.put_u16(record.object_index)?;
                 out.put_bytes(&record.tail)
             }
+            Self::CreateRegion(record) => write_region(out, record),
             Self::FillRegion(record) => {
                 out.put_u16(record.first)?;
                 out.put_u16(record.second)?;
@@ -1449,6 +1557,8 @@ macro_rules! wmf_records {
 wmf_records! {
     SaveDc => META_SAVEDC, "META_SAVEDC", read_empty;
     RealizePalette => META_REALIZEPALETTE, "META_REALIZEPALETTE", read_empty;
+    SetPalEntries => META_SETPALENTRIES, "META_SETPALENTRIES", read_palette;
+    CreatePalette => META_CREATEPALETTE, "META_CREATEPALETTE", read_palette;
     SetBkMode => META_SETBKMODE, "META_SETBKMODE", read_mode_tail;
     SetMapMode => META_SETMAPMODE, "META_SETMAPMODE", read_mode_tail;
     SetRop2 => META_SETROP2, "META_SETROP2", read_mode_tail;
@@ -1496,12 +1606,14 @@ wmf_records! {
     Rectangle => META_RECTANGLE, "META_RECTANGLE", read_rect;
     SetPixel => META_SETPIXEL, "META_SETPIXEL", read_set_pixel;
     FrameRegion => META_FRAMEREGION, "META_FRAMEREGION", read_frame_region;
+    AnimatePalette => META_ANIMATEPALETTE, "META_ANIMATEPALETTE", read_palette;
     TextOut => META_TEXTOUT, "META_TEXTOUT", read_text_out;
     PolyPolygon => META_POLYPOLYGON, "META_POLYPOLYGON", read_poly_polygon;
     ExtFloodFill => META_EXTFLOODFILL, "META_EXTFLOODFILL", read_ext_flood_fill;
     RoundRect => META_ROUNDRECT, "META_ROUNDRECT", read_round_rect;
     PatBlt => META_PATBLT, "META_PATBLT", read_pat_blt;
     Escape => META_ESCAPE, "META_ESCAPE", read_escape;
+    CreateRegion => META_CREATEREGION, "META_CREATEREGION", read_region;
     Arc => META_ARC, "META_ARC", read_radial;
     Pie => META_PIE, "META_PIE", read_radial;
     Chord => META_CHORD, "META_CHORD", read_radial;
@@ -1544,6 +1656,35 @@ fn write_poly_polygon<W: Write>(out: &mut W, record: &PolyPolygonRecord) -> io::
     }
     for point in &record.points {
         point.write_to(out)?;
+    }
+    out.put_bytes(&record.tail)
+}
+
+fn write_region<W: Write>(out: &mut W, record: &CreateRegionRecord) -> io::Result<()> {
+    // Scan counts measure endpoints, two per horizontal interval.
+    let max_lines = record
+        .scans
+        .iter()
+        .map(|scan| scan.lines.len())
+        .max()
+        .unwrap_or(0);
+    out.put_u16(record.next_in_chain)?;
+    out.put_u16(REGION_KIND)?;
+    out.put_u32(record.object_count)?;
+    out.put_i16(record.region_size() as i16)?;
+    out.put_i16(record.scans.len() as i16)?;
+    out.put_i16((max_lines * 2) as i16)?;
+    record.bounds.write_to(out)?;
+    for scan in &record.scans {
+        let points = (scan.lines.len() * 2) as u16;
+        out.put_u16(points)?;
+        out.put_u16(scan.top)?;
+        out.put_u16(scan.bottom)?;
+        for line in &scan.lines {
+            out.put_u16(line.left)?;
+            out.put_u16(line.right)?;
+        }
+        out.put_u16(points)?;
     }
     out.put_bytes(&record.tail)
 }
@@ -1811,6 +1952,28 @@ fn read_object_tail(function: u16, params: &[u8]) -> Option<ObjectTailRecord> {
     })
 }
 
+fn read_palette(function: u16, params: &[u8]) -> Option<PaletteRecord> {
+    let mut reader = Reader::new(params);
+    let start = reader.read_u16().ok()?;
+    let count = usize::from(reader.read_u16().ok()?);
+    let (entries, _) = reader.take(count.checked_mul(4)?).ok()?.as_chunks::<4>();
+    let entries = entries
+        .iter()
+        .map(|&[red, green, blue, flags]| PaletteEntry {
+            red,
+            green,
+            blue,
+            flags,
+        })
+        .collect();
+    Some(PaletteRecord {
+        function,
+        start,
+        entries,
+        tail: reader.take(reader.remaining()).ok()?.to_vec(),
+    })
+}
+
 /// Reads a `META_RESIZEPALETTE` record.
 fn read_resize_palette(function: u16, params: &[u8]) -> Option<ResizePaletteRecord> {
     let (head, tail) = params.split_at_checked(2)?;
@@ -1944,6 +2107,62 @@ fn read_ext_flood_fill(function: u16, params: &[u8]) -> Option<ExtFloodFillRecor
         mode: reader.read_u16().ok()?,
         color: ColorRef::read(&mut reader).ok()?,
         point: read_point_s(&mut reader)?,
+    })
+}
+
+fn read_region(function: u16, params: &[u8]) -> Option<CreateRegionRecord> {
+    let (header, body) = params.split_at_checked(REGION_HEADER_SIZE)?;
+    let mut reader = Reader::new(header);
+    let next_in_chain = reader.read_u16().ok()?;
+    if reader.read_u16().ok()? != REGION_KIND {
+        return None;
+    }
+    let object_count = reader.read_u32().ok()?;
+    let size = usize::try_from(reader.read_i16().ok()?).ok()?;
+    let count = usize::try_from(reader.read_i16().ok()?).ok()?;
+    let max_scan = usize::try_from(reader.read_i16().ok()?).ok()?;
+    let bounds = RectS::read(&mut reader).ok()?;
+
+    // The size includes the header. A suffix cannot supply missing scan data.
+    let (table, tail) = body.split_at_checked(size.checked_sub(REGION_HEADER_SIZE)?)?;
+    if count > table.len() / SCAN_HEADER_AND_FOOTER_SIZE {
+        return None;
+    }
+    let mut reader = Reader::new(table);
+    let mut scans = Vec::with_capacity(count);
+    let mut observed_max = 0;
+    for _ in 0..count {
+        let points = reader.read_u16().ok()?;
+        if points & 1 != 0 {
+            return None;
+        }
+        let top = reader.read_u16().ok()?;
+        let bottom = reader.read_u16().ok()?;
+        let endpoints = reader.take(usize::from(points).checked_mul(2)?).ok()?;
+        if reader.read_u16().ok()? != points {
+            return None;
+        }
+        let (pairs, _) = endpoints.as_chunks::<4>();
+        let lines = pairs
+            .iter()
+            .map(|pair| RegionScanLine {
+                left: u16::from_le_bytes([pair[0], pair[1]]),
+                right: u16::from_le_bytes([pair[2], pair[3]]),
+            })
+            .collect();
+        scans.push(RegionScan { top, bottom, lines });
+        observed_max = observed_max.max(usize::from(points));
+    }
+    if reader.remaining() != 0 || observed_max != max_scan {
+        return None;
+    }
+    Some(CreateRegionRecord {
+        function,
+        next_in_chain,
+        object_count,
+        bounds,
+        scans,
+        tail: tail.to_vec(),
     })
 }
 

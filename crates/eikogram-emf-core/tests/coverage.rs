@@ -186,10 +186,8 @@ fn spec_tables_cover_all_types_and_use_the_decoder_capabilities() {
         assert!(table.iter().all(|entry| !entry.name.is_empty()));
     }
     let wmf = record_types(Format::Wmf);
-    assert_eq!(
-        wmf.iter().filter(|entry| entry.decoded).count(),
-        eikogram_emf_core::wmf::TYPED_RECORD_TYPES.len()
-    );
+    assert!(wmf.iter().all(|entry| entry.decoded));
+    assert_eq!(wmf.len(), eikogram_emf_core::wmf::TYPED_RECORD_TYPES.len());
     for entry in eikogram_emf_core::wmf::TYPED_RECORD_TYPES {
         assert!(wmf
             .iter()
@@ -220,12 +218,6 @@ fn spec_tables_cover_all_types_and_use_the_decoder_capabilities() {
             entry.body != eikogram_emf_core::emf_plus::EmfPlusBodyKind::Undecoded
         );
     }
-    assert!(
-        !wmf.iter()
-            .find(|entry| entry.code == 0x00F7)
-            .unwrap()
-            .decoded
-    );
     assert!(
         !plus
             .iter()
@@ -381,7 +373,7 @@ fn wmf_generic_records_keep_their_known_spec_names() {
     let mut bytes = read("wmf/valid/placeable-line.wmf");
     // RECTANGLE needs more coordinates than this record contains.
     bytes[44..46].copy_from_slice(&0x041bu16.to_le_bytes());
-    // TEXTOUT has no typed WMF decoder.
+    // TEXTOUT cannot fit its string length and coordinates in four bytes.
     bytes[54..56].copy_from_slice(&0x0521u16.to_le_bytes());
     let coverage = measure(&bytes);
     for (code, name) in [(0x041b, "META_RECTANGLE"), (0x0521, "META_TEXTOUT")] {
