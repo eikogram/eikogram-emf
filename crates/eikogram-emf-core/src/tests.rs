@@ -1291,6 +1291,52 @@ fn decodes_wmf_bit_blt_with_and_without_a_source_bitmap() {
 }
 
 #[test]
+fn decodes_wmf_stretch_blt_with_and_without_a_source_bitmap() {
+    use crate::wmf::{BltRecord, META_DIBSTRETCHBLT, META_STRETCHBLT};
+
+    for function in [META_STRETCHBLT, META_DIBSTRETCHBLT] {
+        for reserved in [Some(0x7777u16), Some(0), None] {
+            let mut params = vec![0x20, 0, 0xcc, 0, 11, 0, 12, 0, 13, 0, 14, 0];
+            if let Some(word) = reserved {
+                params.extend_from_slice(&word.to_le_bytes());
+            }
+            params.extend_from_slice(&[15, 0, 16, 0, 17, 0, 18, 0]);
+            let bitmap = if reserved.is_some() {
+                vec![]
+            } else {
+                vec![0x28, 0, 0, 0]
+            };
+            params.extend_from_slice(&bitmap);
+            let data = wmf_with(&wmf_record(function, &params));
+            let metafile = crate::parse(&data).expect("the spliced metafile parses");
+            let records = metafile.as_wmf().expect("a WMF").records();
+            let expected = BltRecord {
+                function,
+                raster_operation: 0x00cc0020,
+                source_height: Some(11),
+                source_width: Some(12),
+                source_y: 13,
+                source_x: 14,
+                reserved: reserved.unwrap_or_default(),
+                height: 15,
+                width: 16,
+                destination_y: 17,
+                destination_x: 18,
+                bitmap,
+                ..Default::default()
+            };
+            let record = if function == META_STRETCHBLT {
+                WmfRecord::StretchBlt(expected)
+            } else {
+                WmfRecord::DibStretchBlt(expected)
+            };
+            assert_eq!(records[records.len() - 2], record);
+            assert_eq!(metafile.to_bytes(), data);
+        }
+    }
+}
+
+#[test]
 fn decodes_the_wmf_ext_text_out_rectangle_for_clipping_and_opaque_fill() {
     use crate::wmf::{WmfDocument, META_EXTTEXTOUT};
 
