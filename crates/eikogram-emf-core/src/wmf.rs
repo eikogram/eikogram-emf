@@ -1304,7 +1304,7 @@ impl WmfRecord {
                 out.put_i16(record.text.len() as i16)?;
                 out.put_u16(record.options)?;
                 if let Some(rectangle) = record.rectangle {
-                    rectangle.write_params(out)?;
+                    rectangle.write_to(out)?;
                 }
                 out.put_bytes(&record.text)?;
                 if let Some(padding) = record.padding {
@@ -2095,10 +2095,8 @@ fn read_ext_text_out(function: u16, params: &[u8]) -> Option<Box<ExtTextOutRecor
     let options = head.read_u16().ok()?;
     let mut start = 8usize;
     let rectangle = if options & 0x0006 != 0 {
-        let end = start.checked_add(RectS::SIZE)?;
-        let rect = RectS::read_params(&mut Reader::new(params.get(start..end)?)).ok()?;
-        start = end;
-        Some(rect)
+        start += RectS::SIZE;
+        Some(RectS::read(&mut head).ok()?)
     } else {
         None
     };

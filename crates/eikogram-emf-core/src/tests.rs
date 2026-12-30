@@ -1291,6 +1291,26 @@ fn decodes_wmf_bit_blt_with_and_without_a_source_bitmap() {
 }
 
 #[test]
+fn decodes_the_wmf_ext_text_out_rectangle_for_clipping_and_opaque_fill() {
+    use crate::wmf::{WmfDocument, META_EXTTEXTOUT};
+
+    for options in [0x0004, 0x0002, 0x0006] {
+        let mut params = vec![5, 0, 6, 0, 2, 0, options, 0]; // y, x, length, options
+        params.extend_from_slice(&[1, 0, 2, 0, 100, 0, 200, 0]); // left, top, right, bottom
+        params.extend_from_slice(b"Hi");
+        let data = wmf_with(&wmf_record(META_EXTTEXTOUT, &params));
+        let document = WmfDocument::parse_exact(&data).expect("a valid WMF");
+        let records = document.records();
+        let WmfRecord::ExtTextOut(record) = &records[records.len() - 2] else {
+            panic!("expected META_EXTTEXTOUT");
+        };
+        assert_eq!(record.rectangle, Some(RectS::new(1, 2, 100, 200)));
+        assert_eq!(record.text, b"Hi");
+        assert_eq!(document.to_bytes(), data);
+    }
+}
+
+#[test]
 fn decodes_a_wmf_text_record_and_its_spacing() {
     // META_EXTTEXTOUT: y, x, the string length, options, the string, the
     // alignment byte, and one spacing value per character.
