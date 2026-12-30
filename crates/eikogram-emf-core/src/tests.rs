@@ -1337,6 +1337,59 @@ fn decodes_wmf_stretch_blt_with_and_without_a_source_bitmap() {
 }
 
 #[test]
+fn decodes_wmf_mode_records_with_and_without_the_reserved_word() {
+    use crate::wmf::{
+        ModeTailRecord, META_SETBKMODE, META_SETMAPMODE, META_SETPOLYFILLMODE, META_SETROP2,
+    };
+
+    type Wrap = fn(ModeTailRecord) -> WmfRecord;
+    let cases: [(u16, Wrap); 4] = [
+        (META_SETBKMODE, WmfRecord::SetBkMode),
+        (META_SETMAPMODE, WmfRecord::SetMapMode),
+        (META_SETROP2, WmfRecord::SetRop2),
+        (META_SETPOLYFILLMODE, WmfRecord::SetPolyFillMode),
+    ];
+    for (function, wrap) in cases {
+        for tail in [vec![], vec![0, 0], vec![7, 0]] {
+            let mut params = vec![2, 0];
+            params.extend_from_slice(&tail);
+            let data = wmf_with(&wmf_record(function, &params));
+            let metafile = crate::parse(&data).expect("the spliced metafile parses");
+            let records = metafile.as_wmf().expect("a WMF").records();
+            let expected = wrap(ModeTailRecord {
+                function,
+                value: 2,
+                tail,
+            });
+            assert_eq!(records[records.len() - 2], expected);
+            assert_eq!(metafile.to_bytes(), data);
+        }
+    }
+}
+
+#[test]
+fn decodes_the_wmf_resize_palette_entry_count_as_16_bits() {
+    use crate::wmf::{ResizePaletteRecord, META_RESIZEPALETTE};
+
+    for tail in [vec![], vec![9, 0]] {
+        let mut params = vec![0x10, 0x01];
+        params.extend_from_slice(&tail);
+        let data = wmf_with(&wmf_record(META_RESIZEPALETTE, &params));
+        let metafile = crate::parse(&data).expect("the spliced metafile parses");
+        let records = metafile.as_wmf().expect("a WMF").records();
+        assert_eq!(
+            records[records.len() - 2],
+            WmfRecord::ResizePalette(ResizePaletteRecord {
+                function: META_RESIZEPALETTE,
+                entry_count: 0x0110,
+                tail,
+            })
+        );
+        assert_eq!(metafile.to_bytes(), data);
+    }
+}
+
+#[test]
 fn decodes_the_wmf_ext_text_out_rectangle_for_clipping_and_opaque_fill() {
     use crate::wmf::{WmfDocument, META_EXTTEXTOUT};
 
