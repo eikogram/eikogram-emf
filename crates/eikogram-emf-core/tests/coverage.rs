@@ -323,6 +323,24 @@ fn plus_record(code: u16, data: &[u8]) -> Vec<u8> {
 }
 
 #[test]
+fn unaligned_compressed_clip_data_stays_generic_in_an_aligned_frame() {
+    let mut data = b"EMF+".to_vec();
+    for size in 5u32..=7 {
+        let mut clip = plus_record(0x403a, &[1, 2, 3, 4, 5, 6, 7, 8]);
+        clip[2..4].copy_from_slice(&0x8001u16.to_le_bytes());
+        clip[8..12].copy_from_slice(&size.to_le_bytes());
+        data.extend(clip);
+    }
+    let mut payload = (data.len() as u32).to_le_bytes().to_vec();
+    payload.extend(data);
+    let bytes = emf_bytes_with_records(&[emf_record(70, &payload)]);
+    let coverage = measure(&bytes);
+    let clip = row(&coverage, Format::EmfPlus, 0x403a);
+    assert_eq!((clip.decoded, clip.generic), (0, 3));
+    assert_eq!(eikogram_emf_core::parse(&bytes).unwrap().to_bytes(), bytes);
+}
+
+#[test]
 fn terminal_server_records_report_decode_outcomes_and_round_trip() {
     let mut data = b"EMF+".to_vec();
     data.extend(plus_record(0x4037, &[0; 4]));
