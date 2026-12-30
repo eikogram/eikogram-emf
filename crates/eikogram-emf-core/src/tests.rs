@@ -1804,6 +1804,7 @@ fn emf_plus_set_ts_clip_preserves_variable_length_compressed_rectangles() {
     let mut padded = emf_plus_record(0x403a, 0x8001, &[1, 2, 3, 4, 5, 6, 7, 8]);
     padded[8..12].copy_from_slice(&4u32.to_le_bytes());
     bytes.extend(padded);
+    push_emf_plus_record(&mut bytes, 0x403a, 0x8000, &[]);
     let stream = emf_plus_stream(&bytes);
     assert_eq!(
         stream.records()[0].body(),
@@ -1826,7 +1827,24 @@ fn emf_plus_set_ts_clip_preserves_variable_length_compressed_rectangles() {
             data: vec![1, 2, 3, 4],
         })
     );
+    assert_eq!(
+        stream.records()[3].body(),
+        EmfPlusBody::SetTsClip(EmfPlusSetTsClip::Compressed {
+            count: 0,
+            data: Vec::new(),
+        })
+    );
     assert_eq!(stream.to_bytes(), bytes);
+}
+
+#[test]
+fn emf_plus_set_ts_clip_rejects_oversized_compressed_data() {
+    for (flags, data) in [(0x8001, &[0; 12][..]), (0x8000, &[0; 4][..])] {
+        let bytes = emf_plus_record(0x403a, flags, data);
+        let stream = emf_plus_stream(&bytes);
+        assert_eq!(stream.records()[0].body(), EmfPlusBody::Unknown);
+        assert_eq!(stream.to_bytes(), bytes);
+    }
 }
 
 #[test]

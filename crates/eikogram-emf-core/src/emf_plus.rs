@@ -1458,9 +1458,9 @@ fn read_ts_clip(record: &EmfPlusRecord, reader: &mut Reader<'_>) -> Option<EmfPl
     let count = record.flags & 0x7FFF;
     let size = record.data_size as usize;
     if record.compressed() {
-        // MS-EMFPLUS 2.3.8.1 also describes one- or two-byte deltas, so
-        // four bytes per rectangle is only a lower bound on the stream.
-        if size < usize::from(count) * 4 {
+        // MS-EMFPLUS 2.3.8.1 describes four one- or two-byte deltas per rectangle.
+        let deltas = usize::from(count) * 4;
+        if !(deltas..=2 * deltas).contains(&size) {
             return None;
         }
         Some(EmfPlusSetTsClip::Compressed {
