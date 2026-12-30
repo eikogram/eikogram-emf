@@ -1389,6 +1389,179 @@ fn decodes_wmf_mode_records_with_and_without_the_reserved_word() {
     }
 }
 
+/// Check both the record framing and its position before EOF on write.
+fn round_trip_wmf_record(function: u16, params: &[u8]) -> WmfRecord {
+    let bytes = wmf_record(function, params);
+    let data = wmf_with(&bytes);
+    let metafile = crate::parse_exact(&data).expect("the spliced WMF parses");
+    let records = metafile.as_wmf().unwrap().records();
+    let record = &records[records.len() - 2];
+    assert_eq!(record.to_bytes(), bytes);
+    assert_eq!(metafile.to_bytes(), data);
+    record.clone()
+}
+
+fn check_wmf_palette(function: u16, wrap: fn(crate::wmf::PaletteRecord) -> WmfRecord) {
+    use crate::wmf::{PaletteEntry, PaletteRecord};
+
+    for function in [function, function | 0xab00] {
+        let params = [0xff, 0xff, 2, 0, 255, 128, 0, 254, 1, 2, 3, 4, 0xaa, 0xbb];
+        let expected = PaletteRecord {
+            function,
+            start: 0xffff,
+            entries: vec![
+                PaletteEntry {
+                    red: 255,
+                    green: 128,
+                    blue: 0,
+                    flags: 254,
+                },
+                PaletteEntry {
+                    red: 1,
+                    green: 2,
+                    blue: 3,
+                    flags: 4,
+                },
+            ],
+            tail: vec![0xaa, 0xbb],
+        };
+        assert_eq!(round_trip_wmf_record(function, &params), wrap(expected));
+        assert_eq!(
+            round_trip_wmf_record(function, &[0, 0, 0, 0]),
+            wrap(PaletteRecord {
+                function,
+                ..Default::default()
+            })
+        );
+
+        for malformed in [&params[..2], &params[..10], &[0, 0, 0xff, 0xff]] {
+            assert!(matches!(
+                round_trip_wmf_record(function, malformed),
+                WmfRecord::Generic(_)
+            ));
+        }
+    }
+}
+
+#[test]
+fn decodes_wmf_create_palette() {
+    check_wmf_palette(0x00f7, WmfRecord::CreatePalette);
+}
+
+#[test]
+fn decodes_wmf_set_pal_entries() {
+    check_wmf_palette(0x0037, WmfRecord::SetPalEntries);
+}
+
+#[test]
+fn decodes_wmf_animate_palette() {
+    check_wmf_palette(0x0436, WmfRecord::AnimatePalette);
+}
+
+fn wmf_region_params() -> Vec<u8> {
+    let words: [u16; 26] = [
+        0xabcd, 6, 0x5678, 0x1234, 50, 2, 4, // header
+        0xfffe, 0x8000, 300, 400, // signed bounds
+        2, 0x8001, 0xfffe, 0x8002, 0xffff, 2, // one interval
+        4, 30, 40, 10, 20, 50, 60, 4,      // two intervals
+        0xbbaa, // outside the region
+    ];
+    words.into_iter().flat_map(u16::to_le_bytes).collect()
+}
+
+#[test]
+fn decodes_wmf_create_region() {
+    use crate::wmf::{CreateRegionRecord, RegionScan, RegionScanLine};
+
+    for function in [0x06ff, 0xabff] {
+        let expected = CreateRegionRecord {
+            function,
+            next_in_chain: 0xabcd,
+            object_count: 0x12345678,
+            bounds: RectS::new(-2, i16::MIN, 300, 400),
+            scans: vec![
+                RegionScan {
+                    top: 0x8001,
+                    bottom: 0xfffe,
+                    lines: vec![RegionScanLine {
+                        left: 0x8002,
+                        right: 0xffff,
+                    }],
+                },
+                RegionScan {
+                    top: 30,
+                    bottom: 40,
+                    lines: vec![
+                        RegionScanLine {
+                            left: 10,
+                            right: 20,
+                        },
+                        RegionScanLine {
+                            left: 50,
+                            right: 60,
+                        },
+                    ],
+                },
+            ],
+            tail: vec![0xaa, 0xbb],
+        };
+        assert_eq!(
+            round_trip_wmf_record(function, &wmf_region_params()),
+            WmfRecord::CreateRegion(expected)
+        );
+    }
+}
+
+#[test]
+fn decodes_wmf_regions_with_no_intervals() {
+    use crate::wmf::RegionScan;
+
+    for count in [0, 1] {
+        let mut params = vec![0; 22 + 8 * count];
+        params[2] = 6;
+        params[8] = params.len() as u8;
+        params[10] = count as u8;
+        let WmfRecord::CreateRegion(region) = round_trip_wmf_record(0x06ff, &params) else {
+            panic!("expected a region with {count} scans");
+        };
+        assert_eq!(region.scans, vec![RegionScan::default(); count]);
+        assert!(region.tail.is_empty());
+    }
+}
+
+#[test]
+fn malformed_wmf_regions_stay_generic() {
+    let params = wmf_region_params();
+    for end in [20, 48] {
+        assert!(matches!(
+            round_trip_wmf_record(0x06ff, &params[..end]),
+            WmfRecord::Generic(_)
+        ));
+    }
+    for (offset, value) in [
+        (2, 5u16),    // wrong object type
+        (8, 20),      // smaller than the header
+        (8, 48),      // last scan would need bytes from the suffix
+        (8, 52),      // unused bytes inside the region
+        (10, 0x7fff), // too many scans
+        (10, 0xffff), // negative scan count
+        (12, 2),      // wrong maximum
+        (22, 3),      // unpaired endpoint
+        (22, 0xfffe), // too many endpoints
+        (32, 4),      // mismatched repeated count
+    ] {
+        let mut malformed = params.clone();
+        malformed[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+        assert!(
+            matches!(
+                round_trip_wmf_record(0x06ff, &malformed),
+                WmfRecord::Generic(_)
+            ),
+            "accepted {value} at offset {offset}"
+        );
+    }
+}
+
 #[test]
 fn decodes_the_wmf_resize_palette_entry_count_as_16_bits() {
     use crate::wmf::{ResizePaletteRecord, META_RESIZEPALETTE};
