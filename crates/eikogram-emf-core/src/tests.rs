@@ -1793,6 +1793,43 @@ fn emf_plus_set_ts_clip_reads_rectangles_and_preserves_compressed_data() {
 }
 
 #[test]
+fn emf_plus_set_ts_clip_preserves_variable_length_compressed_rectangles() {
+    use crate::emf_plus::EmfPlusSetTsClip;
+
+    let packed = [
+        0x81, 0x02, 0x03, 0x84, 0x05, 0x06, 0x87, 0x08, 0x09, 0x8a, 0x0b, 0x0c,
+    ];
+    let mut bytes = emf_plus_record(0x403a, 0x8002, &packed);
+    push_emf_plus_record(&mut bytes, 0x403a, 0x8001, &[0; 8]);
+    let mut padded = emf_plus_record(0x403a, 0x8001, &[1, 2, 3, 4, 5, 6, 7, 8]);
+    padded[8..12].copy_from_slice(&4u32.to_le_bytes());
+    bytes.extend(padded);
+    let stream = emf_plus_stream(&bytes);
+    assert_eq!(
+        stream.records()[0].body(),
+        EmfPlusBody::SetTsClip(EmfPlusSetTsClip::Compressed {
+            count: 2,
+            data: packed.to_vec(),
+        })
+    );
+    assert_eq!(
+        stream.records()[1].body(),
+        EmfPlusBody::SetTsClip(EmfPlusSetTsClip::Compressed {
+            count: 1,
+            data: vec![0; 8],
+        })
+    );
+    assert_eq!(
+        stream.records()[2].body(),
+        EmfPlusBody::SetTsClip(EmfPlusSetTsClip::Compressed {
+            count: 1,
+            data: vec![1, 2, 3, 4],
+        })
+    );
+    assert_eq!(stream.to_bytes(), bytes);
+}
+
+#[test]
 fn emf_plus_set_ts_rejects_mismatched_lengths_and_counts() {
     let mut bytes = Vec::new();
     push_emf_plus_record(&mut bytes, 0x4039, 0, &[0; 32]);
@@ -1802,7 +1839,8 @@ fn emf_plus_set_ts_rejects_mismatched_lengths_and_counts() {
     palette[40..].copy_from_slice(&u32::MAX.to_le_bytes());
     push_emf_plus_record(&mut bytes, 0x4039, 1, &palette);
     push_emf_plus_record(&mut bytes, 0x403a, 2, &[0; 8]);
-    push_emf_plus_record(&mut bytes, 0x403a, 0x8001, &[0; 8]);
+    push_emf_plus_record(&mut bytes, 0x403a, 1, &[0; 12]);
+    push_emf_plus_record(&mut bytes, 0x403a, 0x8002, &[0; 4]);
     let mut short = emf_plus_record(0x403a, 0x8001, &[0; 4]);
     short[8..12].copy_from_slice(&0u32.to_le_bytes());
     bytes.extend(short);

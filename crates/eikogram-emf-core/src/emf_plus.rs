@@ -1456,17 +1456,21 @@ fn read_ts_graphics(
 
 fn read_ts_clip(record: &EmfPlusRecord, reader: &mut Reader<'_>) -> Option<EmfPlusSetTsClip> {
     let count = record.flags & 0x7FFF;
-    let rect_size = if record.compressed() { 4 } else { RectC::SIZE };
-    let size = usize::from(count) * rect_size;
-    if record.data_size as usize != size || reader.remaining() != size {
-        return None;
-    }
+    let size = record.data_size as usize;
     if record.compressed() {
+        // MS-EMFPLUS 2.3.8.1 also describes one- or two-byte deltas, so
+        // four bytes per rectangle is only a lower bound on the stream.
+        if size < usize::from(count) * 4 {
+            return None;
+        }
         Some(EmfPlusSetTsClip::Compressed {
             count,
-            data: record.data.clone(),
+            data: reader.take(size).ok()?.to_vec(),
         })
     } else {
+        if size != usize::from(count) * RectC::SIZE || reader.remaining() != size {
+            return None;
+        }
         read_values(reader, usize::from(count), RectC::SIZE, RectC::read)
             .map(EmfPlusSetTsClip::Rects)
     }
