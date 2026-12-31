@@ -7,7 +7,7 @@ in link:docs/semver.adoc[docs/semver.adoc].
 
 == Unreleased
 
-== 1.0.0
+== 1.0.0 - 2026-12-31
 
 The first stable release. Only `eikogram-emf-core` `0.1.0` was published before it.
 
