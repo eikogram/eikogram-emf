@@ -6,6 +6,15 @@ on:
   pull_request:
 
 jobs:
+  stable-corpus:
+    name: Replay the fuzz corpus on stable Rust
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      # test_stable.py runs check-stable.sh in a fresh target directory.
+      - run: python3 -m unittest discover -s fuzz/tests -v
+
   test:
     strategy:
       fail-fast: false
