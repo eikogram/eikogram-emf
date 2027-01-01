@@ -95,10 +95,48 @@ EMF_NATIVE_RSS_LIMIT_MB=1024 \
 bundle exec rspec spec/eikogram/emf --order defined --format progress
 ----
 
+== Verifying a release
+
+The link:../.github/workflows/release.yml[release workflow] builds both
+ABIs. Only a push of a `v*` tag publishes. Run it manually or open a pull
+request changing the workflow or its build or test script for a preview.
+The PR's *Verify release archives and checksums* check links to the run.
+Download its `verified-release` artifact and unpack it. Preview filenames
+use `preview-<commit SHA>` in place of the tag version.
+
+From the directory containing the twelve archives and their JSON files,
+run `sha256sum --check SHA256SUMS` (on macOS, `shasum -a 256 -c SHA256SUMS`).
+For each archive, replace `.tar.gz` or `.zip` with `.provenance.json` to
+find its build facts. These include `archive`, `target`, `revision`,
+`crate`, `crate_version`, `rustc`, `cargo`, `cargo_lock_sha256`, `library`
+and `library_sha256`. The last hash covers the extracted shared library.
+The snapshot crate has its own version, independent of the release tag.
+The gem supplies its own `gem_version` when packaging.
+
+== Snapshot ABI release artifacts
+
+For `v<VERSION>`, download `emf-rs-snapshot-<VERSION>-<target>.tar.gz`
+(`.zip` on Windows). Its matching directory contains the shared library,
+`emf.h` and the snapshot crate's `README.md`. Each builder loads the
+library and requires `emf_abi_version()` to return 1. Both musl builders
+run inside Alpine. Snapshot provenance also records `abi_version` and
+the gem `platform`.
+
+[cols="2,2",options="header"]
+|===
+|Rust target |Gem platform
+|x86_64-unknown-linux-gnu |x86_64-linux-gnu
+|aarch64-unknown-linux-gnu |aarch64-linux-gnu
+|x86_64-unknown-linux-musl |x86_64-linux-musl
+|aarch64-unknown-linux-musl |aarch64-linux-musl
+|x86_64-apple-darwin |x86_64-darwin
+|aarch64-apple-darwin |arm64-darwin
+|x86_64-pc-windows-gnu |x64-mingw-ucrt
+|===
+
 == Record ABI release artifacts
 
-The release workflow currently builds only `eikogram-emf-ffi`. For a tag
-`v<VERSION>` it strips the leading `v` and publishes these record ABI
+For a tag `v<VERSION>` the workflow publishes these `eikogram-emf-ffi`
 archives. Each archive contains a same-named directory (without
 the archive suffix), the libraries, `LICENSE.txt` and `README.adoc`.
 The workflow also uploads CI artifacts named `native-<target>`.
@@ -118,10 +156,8 @@ The workflow also uploads CI artifacts named `native-<target>`.
 |emf-rs-<VERSION>-x86_64-pc-windows-msvc.zip |eikogram_emf_ffi.dll
 |===
 
-The Windows row identifies the two projects' targets, not verified MSVC/UCRT
-interoperability. That pairing needs qualification before packaging.
-The gem also builds `x86_64-linux-musl` and `aarch64-linux-musl`; this
-repository's release workflow currently has no corresponding artifacts.
+The Windows record library targets MSVC. Use the GNU snapshot build for
+the gem's Windows platform. Only the snapshot ABI ships musl builds.
 Static libraries (`libeikogram_emf_ffi.a` on Unix, `eikogram_emf_ffi.lib` on Windows) are also
 built and packaged, but the gem's Fiddle loader needs the dynamic library.
 
