@@ -620,7 +620,6 @@ fn emf_record_batch_and_wmf_record_batch_follow_the_start_and_capacity_contract(
 type Call = Box<dyn Fn(*mut *mut EmfBuffer, *mut *mut EmfError) -> i32>;
 
 fn buffer_exports_with_null_document() -> Vec<(&'static str, Call)> {
-    let opts = Box::leak(Box::new(plus_options())) as *const EmfPlusSnapshotOptions;
     vec![
         (
             "emf_document_snapshot",
@@ -656,8 +655,8 @@ fn buffer_exports_with_null_document() -> Vec<(&'static str, Call)> {
         ),
         (
             "emf_document_emf_plus_snapshot_v1",
-            Box::new(move |b, e| unsafe {
-                emf_document_emf_plus_snapshot_v1(ptr::null(), opts, ptr::null(), b, e)
+            Box::new(|b, e| unsafe {
+                emf_document_emf_plus_snapshot_v1(ptr::null(), &plus_options(), ptr::null(), b, e)
             }),
         ),
     ]
