@@ -140,8 +140,10 @@ described by its manifest
 https://github.com/eikogram/eikogram-emf-ruby/blob/main/emf-rs/LINEAGE.yml[`emf-rs/LINEAGE.yml`],
 and binds this repository's record ABI only at the pinned revision recorded
 there. The switch to
-released artifacts is tracked in
-https://github.com/eikogram/eikogram-emf-ruby/issues/105[eikogram/eikogram-emf-ruby#105].
+released artifacts is tracked in the gem repository's checklist
+https://github.com/eikogram/eikogram-emf-ruby/blob/main/TODO.plan/10-progress.md#retire-the-vendored-emf-rs-workspace[Retire the vendored emf-rs workspace].
+The `eikogram-emf` format model crate is still released from the gem repository's
+`emf-rs/` workspace (0.1.2 so far); its releases move here with the switch.
 
 == Plan
 
