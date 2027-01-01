@@ -26,6 +26,15 @@ jobs:
       - run: cargo test --workspace
       - run: cargo build -p eikogram-emf-ffi
 
+  model-package:
+    name: Package and verify the format model on Rust 1.73
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@1.73.0
+      - run: python3 crates/eikogram-emf/tests/support/generate_fixture_index.py --check
+      - run: cargo package -p eikogram-emf
+
   receipts:
     name: Measured correctness receipts
     runs-on: ubuntu-latest

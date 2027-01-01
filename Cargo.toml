@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/eikogram-emf",
     "crates/eikogram-emf-core",
     "crates/eikogram-emf-ffi",
 ]
@@ -25,3 +26,6 @@ thiserror = "2.0"
 opt-level = 3
 lto = true
 codegen-units = 1
+
+[profile.release.package.eikogram-emf]
+overflow-checks = true
