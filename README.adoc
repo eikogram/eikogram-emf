@@ -7,14 +7,16 @@ https://github.com/parsanol/parsanol-rs[parsanol rust/ruby pair] structure.
 == Crates
 
 * `eikogram-emf-core` — the engine: the record parser and typed record model
-* `eikogram-emf-ffi` — C ABI surface for the eikogram-emf gem's binding
-  (formerly `emf-ffi`)
+* `eikogram-emf-ffi` — the record C ABI over the engine (formerly `emf-ffi`)
 * link:crates/eikogram-emf[`eikogram-emf`] — the lossless format model,
   byte-faithful serializer, WMF playback and Eikogram Drawing Model projection
+* link:crates/eikogram-emf-snapshot-ffi[`eikogram-emf-snapshot-ffi`] — the
+  gem's snapshot ABI 1 over the format model, built as a shared library and an rlib
 
-The format model keeps its own parser and release series (see <<Lineage>>).
-It targets Rust 1.73 and retains its BSD-2-Clause license. The engine and
-C ABI crates use BSD-3-Clause.
+The format model and snapshot ABI target Rust 1.73 and retain their
+BSD-2-Clause license and separate versions. The engine and record ABI
+use BSD-3-Clause. See link:docs/gem-handoff.adoc[the gem handoff] for
+the two libraries' incompatible `emf_parse` and `emf_serialize` signatures.
 
 == Engine capability
 
@@ -122,6 +124,8 @@ the converged EMF Rust crate lineage:
   projection (`ToDrawing` / `FromDrawing`). This workspace includes the model
   from the gem's vendored `emf-rs/` at `cdfbbbd`, together with its tests
   and link:crates/eikogram-emf/tests/support/README.md[fixture corpus].
+* `eikogram-emf-snapshot-ffi` — the snapshot library from the same revision,
+  named `eikogram-emf-ffi` in the gem's vendored workspace.
 
 The split follows the architecture ruling
 (https://github.com/claricle/claricle/issues/125[claricle/claricle#125]): a
@@ -135,7 +139,7 @@ The gem still builds its snapshot ABI from its own workspace under `emf-rs/`,
 described by its manifest
 https://github.com/eikogram/eikogram-emf-ruby/blob/main/emf-rs/LINEAGE.yml[`emf-rs/LINEAGE.yml`],
 and binds this repository's record ABI only at the pinned revision recorded
-there. Moving the model here leaves both ABIs unchanged. The switch to
+there. The switch to
 released artifacts is tracked in
 https://github.com/eikogram/eikogram-emf-ruby/issues/105[eikogram/eikogram-emf-ruby#105].
 

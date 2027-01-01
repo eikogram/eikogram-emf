@@ -1,9 +1,10 @@
 = Semantic versioning policy
 :toc:
 
-emf-rs follows https://semver.org/[Semantic Versioning 2.0.0]. The workspace
-shares one version (`workspace.package.version`), but three separate contracts
-hang off it. This page says what counts as a breaking change for each.
+emf-rs follows https://semver.org/[Semantic Versioning 2.0.0]. The engine and
+record ABI share `workspace.package.version`. The format model
+(`eikogram-emf`) and snapshot ABI (`eikogram-emf-snapshot-ffi`) each declare
+their own crate version.
 
 Before 1.0.0 the usual semver rule applies: the minor number carries breaking
 changes and the patch number carries fixes. This policy describes what 1.0.0 and
@@ -41,7 +42,7 @@ Not breaking (minor or patch):
 * Changing the numbers in `receipts` and `coverage` reports. Their JSON shape is
   fixed by `docs/coverage-schema.json` (see below).
 
-== The `eikogram-emf-ffi` C ABI
+== The `eikogram-emf-ffi` record ABI
 
 The C ABI is the set of `extern "C"` functions exported by `eikogram-emf-ffi`, their
 signatures, the types they hand out, the ownership rules, and the meaning of
@@ -65,28 +66,28 @@ Not breaking (minor):
 
 The string returned by `emf_rs_version` follows the workspace version.
 
-== The ABI version the gem checks
+== The `eikogram-emf-snapshot-ffi` snapshot ABI
 
-The emf gem checks an integer ABI version before it uses the native library. That
-integer is separate from the crate version: it counts incompatible changes to the
-contract between the gem and the library, including the snapshot formats the gem
-reads.
+The gem checks that `emf_abi_version()` returns `1` before using the snapshot
+library. This integer is independent of the crate versions, the record
+library's `emf_rs_version` and the schema numbers inside buffers. It covers
+link:../crates/eikogram-emf-snapshot-ffi/include/emf.h[the public header],
+ownership, status codes and the link:gem-handoff.adoc[snapshot formats].
 
 * It is bumped on exactly the breaking C ABI changes listed above, and on any
   incompatible change to a snapshot or serialization format the gem consumes. It
   is never bumped for an additive change.
-* A bump of the ABI version always comes with a major bump of `eikogram-emf-ffi`, and a
-  major bump of `eikogram-emf-ffi` for an ABI break always comes with a bump of the ABI
-  version.
+* A breaking change to this ABI requires both an ABI version bump and a
+  major bump of `eikogram-emf-snapshot-ffi`. Changes confined to the record
+  library leave the snapshot ABI version alone.
 * It never goes down, and a published value is never reused for a different
   contract.
 * Changing it is a release decision: its own change, with a changelog entry under
   *Changed*.
 
-NOTE: `eikogram-emf-ffi` does not export an ABI version function today; it exports only
-the library version string `emf_rs_version`. Adding one, and aligning with the
-gem's contract, is separate work. This policy only fixes how the number moves
-once it exists.
+For example, adding `emf_document_snapshot_v3` while keeping
+`emf_document_snapshot` on schema 2 is compatible. Changing the schema
+returned by the existing entry point would break ABI 1.
 
 == Other shared contracts
 
