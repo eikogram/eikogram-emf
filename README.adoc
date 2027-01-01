@@ -9,11 +9,14 @@ https://github.com/parsanol/parsanol-rs[parsanol rust/ruby pair] structure.
 * `eikogram-emf-core` — the engine: the record parser and typed record model
 * `eikogram-emf-ffi` — C ABI surface for the eikogram-emf gem's binding
   (formerly `emf-ffi`)
+* link:crates/eikogram-emf[`eikogram-emf`] — the lossless format model,
+  byte-faithful serializer, WMF playback and Eikogram Drawing Model projection
 
-The EMF format model, `eikogram-emf`, publishes from this repository too once
-it converges from the gem's vendored workspace (see <<Lineage>>).
+The format model keeps its own parser and release series (see <<Lineage>>).
+It targets Rust 1.73 and retains its BSD-2-Clause license. The engine and
+C ABI crates use BSD-3-Clause.
 
-== Capability
+== Engine capability
 
 `eikogram_emf_core::parse` detects the format of a byte slice and returns a
 https://doc.rust-lang.org/std/result/[`Result`] of a `Metafile`, which is
@@ -116,9 +119,9 @@ the converged EMF Rust crate lineage:
 * `eikogram-emf-ffi` — the C ABI surface over the engine (formerly `emf-ffi`).
 * `eikogram-emf` — the EMF format model: the lossless header and record
   model, its byte-faithful serializer, and the Eikogram Drawing Model
-  projection (`ToDrawing` / `FromDrawing`). It lives today in the gem
-  repository's vendored `emf-rs/` workspace and converges here
-  (eikogram/eikogram-emf-ruby#105).
+  projection (`ToDrawing` / `FromDrawing`). This workspace includes the model
+  from the gem's vendored `emf-rs/` at `cdfbbbd`, together with its tests
+  and link:crates/eikogram-emf/tests/support/README.md[fixture corpus].
 
 The split follows the architecture ruling
 (https://github.com/claricle/claricle/issues/125[claricle/claricle#125]): a
@@ -128,14 +131,12 @@ repository the program register points at (eikogram/eikogram-emf-ruby#105);
 the https://github.com/eikogram/eikogram-emf-ruby[eikogram/eikogram-emf-ruby]
 gem repository is the consumer of this lineage.
 
-Until the convergence lands, the gem vendors its own workspace under `emf-rs/`,
+The gem still builds its snapshot ABI from its own workspace under `emf-rs/`,
 described by its manifest
 https://github.com/eikogram/eikogram-emf-ruby/blob/main/emf-rs/LINEAGE.yml[`emf-rs/LINEAGE.yml`],
 and binds this repository's record ABI only at the pinned revision recorded
-there. That vendored copy has a different ABI (the snapshot ABI) and ships
-`eikopixel-dib`, which carries the DIB DoS fix from eikogram/eikogram-emf-ruby#103;
-it is retired in favour of this repository's lineage. Convergence of the two is
-tracked in
+there. Moving the model here leaves both ABIs unchanged. The switch to
+released artifacts is tracked in
 https://github.com/eikogram/eikogram-emf-ruby/issues/105[eikogram/eikogram-emf-ruby#105].
 
 == Plan

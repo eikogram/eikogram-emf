@@ -1,0 +1,4 @@
+tests/spec/fixtures/**/*.emf binary
+tests/spec/fixtures/**/*.wmf binary
+tests/spec/fixtures/manifest.json text eol=lf
+tests/support/fixture_manifest.tsv text eol=lf
