@@ -7,6 +7,11 @@ in link:docs/semver.adoc[docs/semver.adoc].
 
 == Unreleased
 
+=== Added
+
+* `eikogram-emf-snapshot-ffi` provides the gem's snapshot ABI 1 as a
+  shared library and a Rust library alongside the existing record ABI.
+
 == 1.0.0 - 2026-12-31
 
 The first stable release. Only `eikogram-emf-core` `0.1.0` was published before it.

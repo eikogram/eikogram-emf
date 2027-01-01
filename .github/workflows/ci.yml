@@ -25,6 +25,42 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test --workspace
       - run: cargo build -p eikogram-emf-ffi
+      - name: Verify snapshot exports and run both C clients
+        if: runner.os != 'Windows'
+        run: sh crates/eikogram-emf-snapshot-ffi/tests/run-c-smoke.sh
+      - name: Verify the snapshot package with its unpublished model dependency
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo package -p eikogram-emf -p eikogram-emf-snapshot-ffi
+
+  snapshot-gem:
+    name: Check snapshot ABI 1 against the Ruby gem
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          repository: eikogram/eikogram-emf-ruby
+          ref: cdfbbbd5ad6480166fd0cbf9595a3dd1a91f011e
+          path: emf-ruby
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build -p eikogram-emf-snapshot-ffi -p eikogram-emf-ffi
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          working-directory: emf-ruby
+          bundler-cache: true
+      - name: Run the gem specs against both shared libraries
+        working-directory: emf-ruby
+        env:
+          EMF_TEST_NATIVE_LIBRARY: ${{ github.workspace }}/target/debug/libeikogram_emf_snapshot_ffi.so
+          EMF_TEST_RECORD_ABI_LIBRARY: ${{ github.workspace }}/target/debug/libeikogram_emf_ffi.so
+          # Canonical parity and corrupt-corpus specs use the runtime path.
+          EMF_NATIVE_LIBRARY: ${{ github.workspace }}/target/debug/libeikogram_emf_snapshot_ffi.so
+          EMF_NATIVE_RSS_LIMIT_MB: 1024
+        # wmf_resilience_spec clears EMF_NATIVE_LIBRARY after its native run.
+        run: bundle exec rspec spec/eikogram/emf --order defined --format progress
 
   model-package:
     name: Package and verify the format model on Rust 1.73

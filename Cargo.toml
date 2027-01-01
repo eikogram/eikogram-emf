@@ -4,6 +4,7 @@ members = [
     "crates/eikogram-emf",
     "crates/eikogram-emf-core",
     "crates/eikogram-emf-ffi",
+    "crates/eikogram-emf-snapshot-ffi",
 ]
 exclude = ["fuzz"]
 
@@ -28,4 +29,7 @@ lto = true
 codegen-units = 1
 
 [profile.release.package.eikogram-emf]
+overflow-checks = true
+
+[profile.release.package.eikogram-emf-snapshot-ffi]
 overflow-checks = true
