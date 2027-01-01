@@ -16,6 +16,36 @@ permissions:
   contents: read
 
 jobs:
+  model-fuzz:
+    name: Fuzz the model, snapshot ABI and bitmaps
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [model_parse, serialize, ffi, dib, png]
+    steps:
+      - uses: actions/checkout@v6
+      - name: Validate and materialize seeds
+        run: python3 fuzz/seeds.py --corpus fuzz/corpus --report fuzz/reports/seeds.json
+      - uses: dtolnay/rust-toolchain@nightly
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+      - name: Build instrumented target
+        run: cargo fuzz build --fuzz-dir fuzz ${{ matrix.target }}
+      - name: Run ${{ matrix.target }}
+        env:
+          FUZZ_SECONDS: ${{ github.event_name == 'pull_request' && '30' || '1800' }}
+        run: python3 fuzz/run.py "${{ matrix.target }}" --seconds "$FUZZ_SECONDS"
+      - name: Upload reports and crash artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: model-fuzz-${{ matrix.target }}
+          path: |
+            fuzz/reports/
+            fuzz/artifacts/
+
   fuzz:
     name: Fuzz the parsers
     runs-on: ubuntu-latest
