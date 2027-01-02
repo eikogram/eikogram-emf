@@ -15,6 +15,7 @@ fixtures = Dir.glob('{emf/valid/*.emf,wmf/valid/*.wmf}', base: root).sort
 fixtures.concat(%w[
                   synth/minimal.emf
                   synth/emfplus-dual.emf
+                  synth/emfplus-brushes.emf
                   synth/placeable-polygon.wmf
                   synth/standard-polygon.wmf
                   synth/placeable-bad-checksum.wmf

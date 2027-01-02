@@ -134,12 +134,16 @@ pub const RECORD_HEADER_SIZE: usize = 12;
 /// `EMF_PLUS_FLAGS_DUAL`: the header's D flag, which marks an EMF+ Dual
 /// metafile.
 pub const FLAG_DUAL: u16 = 0x0001;
+/// The S flag on fills selects an inline solid colour for the BrushId field.
+pub const FLAG_SOLID_COLOR: u16 = 0x8000;
 /// The C flag, which selects the compressed point and rectangle forms.
 pub const FLAG_COMPRESSED: u16 = 0x4000;
 /// The P flag, which selects relative point coordinates.
 pub const FLAG_RELATIVE: u16 = 0x0800;
 /// The low byte of the flags, which holds an object-table index.
 pub const FLAG_OBJECT_ID: u16 = 0x00FF;
+/// On EmfPlusObject, C indicates that the data starts with TotalObjectSize.
+const FLAG_OBJECT_CONTINUED: u16 = 0x8000;
 
 /// Graphics signature an `EmfPlusHeader` version field must carry.
 pub const GRAPHICS_SIGNATURE: u32 = 0x0DBC01;
@@ -159,7 +163,7 @@ pub enum EmfPlusBodyKind {
     EndOfFile,
     /// A record type the model names but keeps as raw bytes.
     Undecoded,
-    /// An `EmfPlusObject` envelope.
+    /// An `EmfPlusObject` brush or raw object envelope.
     Object,
     /// An `EmfPlusSerializableObject` body.
     SerializableObject,
@@ -577,6 +581,8 @@ pub struct EmfPlusRecord {
     size: u32,
     data_size: u32,
     data: Vec<u8>,
+    // A final fragment can have C clear. Only the stream knows its context.
+    is_object_tail: bool,
 }
 
 impl EmfPlusRecord {
@@ -656,7 +662,10 @@ impl EmfPlusRecord {
             }
             EmfPlusBodyKind::Ellipse => read_ellipse(self, &mut reader).map(EmfPlusBody::Ellipse),
             EmfPlusBodyKind::Arc => read_arc(self, &mut reader).map(EmfPlusBody::Arc),
-            EmfPlusBodyKind::BrushId => read_object_id(self, &mut reader).map(EmfPlusBody::BrushId),
+            EmfPlusBodyKind::BrushId => read_brush_id(self, &mut reader).map(|id| match id {
+                EmfPlusBrushId::Object(index) => EmfPlusBody::BrushId(index),
+                EmfPlusBrushId::SolidColor(color) => EmfPlusBody::SolidColor(color),
+            }),
             EmfPlusBodyKind::Image => read_image(self, &mut reader).map(EmfPlusBody::Image),
             EmfPlusBodyKind::ImagePoints => {
                 read_image_points(self, &mut reader).map(EmfPlusBody::ImagePoints)
@@ -691,7 +700,7 @@ impl EmfPlusRecord {
             EmfPlusBodyKind::BeginContainer => {
                 read_begin_container(self, &mut reader).map(EmfPlusBody::BeginContainer)
             }
-            EmfPlusBodyKind::Object => read_object(self, &mut reader).map(EmfPlusBody::Object),
+            EmfPlusBodyKind::Object => read_object(self, &mut reader),
             EmfPlusBodyKind::SerializableObject => {
                 read_serializable_object(self, &mut reader).map(EmfPlusBody::SerializableObject)
             }
@@ -742,9 +751,10 @@ pub enum EmfPlusBody {
     Ellipse(EmfPlusEllipse),
     /// An arc or pie record, drawn or filled.
     Arc(EmfPlusArc),
-    /// The brush or pen object identifier a `FillRegion`, `FillPath` or
-    /// `DrawPath` record names.
+    /// The brush index for `FillRegion` or `FillPath`, or the pen index for `DrawPath`.
     BrushId(u32),
+    /// An inline colour for `FillRegion` or `FillPath` with the S flag set.
+    SolidColor(EmfPlusArgb),
     /// An `EmfPlusDrawImage` record.
     Image(EmfPlusImage),
     /// An `EmfPlusDrawImagePoints` record.
@@ -756,7 +766,9 @@ pub enum EmfPlusBody {
     /// An `EmfPlusClear` record: the colour the canvas is cleared to, as
     /// `ARGB` in the bit layout it is stored in (blue in the low byte).
     Clear(u32),
-    /// An `EmfPlusObject` envelope.
+    /// An `EmfPlusObject` defining a supported brush.
+    Brush(EmfPlusBrush),
+    /// A raw `EmfPlusObject` envelope, including continued and unsupported brushes.
     Object(EmfPlusObjectBody),
     /// An `EmfPlusSerializableObject` record.
     SerializableObject(EmfPlusSerializableObject),
@@ -791,12 +803,96 @@ pub enum EmfPlusBody {
     Unknown,
 }
 
+/// An EMF+ colour (MS-EMFPLUS 2.2.2.1). The packed value is 0xAARRGGBB.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct EmfPlusArgb {
+    /// Blue intensity.
+    pub blue: u8,
+    /// Green intensity.
+    pub green: u8,
+    /// Red intensity.
+    pub red: u8,
+    /// Opacity, from 0 (transparent) to 255 (opaque).
+    pub alpha: u8,
+}
+
+impl EmfPlusArgb {
+    /// Decodes the four bytes in wire order.
+    pub const fn from_bgra([blue, green, red, alpha]: [u8; 4]) -> Self {
+        Self {
+            blue,
+            green,
+            red,
+            alpha,
+        }
+    }
+
+    fn read(reader: &mut Reader<'_>) -> Option<Self> {
+        Some(Self::from_bgra(reader.take(4).ok()?.try_into().ok()?))
+    }
+
+    /// Writes the blue, green, red and alpha bytes in wire order.
+    pub fn write_to<W: Write>(&self, out: &mut W) -> io::Result<()> {
+        out.put_bytes(&[self.blue, self.green, self.red, self.alpha])
+    }
+}
+
+/// The two meanings of a fill record's BrushId field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmfPlusBrushId {
+    /// An object-table index.
+    Object(u32),
+    /// An inline colour, selected by the S flag.
+    SolidColor(EmfPlusArgb),
+}
+
+/// A brush object (MS-EMFPLUS 2.2.1.1). The table index is in
+/// [`EmfPlusRecord::object_id`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub enum EmfPlusBrush {
+    /// A uniform fill.
+    SolidColor {
+        /// Graphics version.
+        version: u32,
+        /// Fill colour.
+        color: EmfPlusArgb,
+    },
+    /// A two-colour hatch pattern.
+    HatchFill {
+        /// Graphics version.
+        version: u32,
+        /// HatchStyle enumeration value.
+        style: u32,
+        /// Colour of the hatch lines.
+        foreground: EmfPlusArgb,
+        /// Colour between the lines.
+        background: EmfPlusArgb,
+    },
+    /// A linear gradient. Optional transforms and blends remain in
+    /// [`EmfPlusRecord::data`].
+    LinearGradient {
+        /// Graphics version.
+        version: u32,
+        /// BrushData flags.
+        flags: u32,
+        /// WrapMode enumeration value.
+        wrap_mode: i32,
+        /// Bounds of the gradient.
+        rect: RectF,
+        /// Colour at the start of the gradient.
+        start_color: EmfPlusArgb,
+        /// Colour at the end of the gradient.
+        end_color: EmfPlusArgb,
+    },
+}
+
 /// A record that names a brush and a run of points.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EmfPlusPoints {
     /// The solid-colour brush or object-table index the record draws with,
     /// when its type opens with a `BrushId` field.
-    pub brush_id: Option<u32>,
+    pub brush_id: Option<EmfPlusBrushId>,
     /// Number of points the record declares.
     pub count: u32,
     /// The points, in whichever of the three wire forms the flags select.
@@ -808,7 +904,7 @@ pub struct EmfPlusPoints {
 pub struct EmfPlusRects {
     /// The brush the record fills with, when its type opens with a `BrushId`
     /// field.
-    pub brush_id: Option<u32>,
+    pub brush_id: Option<EmfPlusBrushId>,
     /// Number of rectangles the record declares.
     pub count: u32,
     /// The rectangles, in whichever of the two wire forms the flags select.
@@ -835,7 +931,7 @@ pub struct EmfPlusCurve {
 pub struct EmfPlusClosedCurve {
     /// The brush a fill draws with, when the record opens with a `BrushId`
     /// field.
-    pub brush_id: Option<u32>,
+    pub brush_id: Option<EmfPlusBrushId>,
     /// How tightly the curve closes.
     pub tension: f32,
     /// Number of points in the array.
@@ -849,7 +945,7 @@ pub struct EmfPlusClosedCurve {
 pub struct EmfPlusEllipse {
     /// The brush a fill draws with, when the record opens with a `BrushId`
     /// field.
-    pub brush_id: Option<u32>,
+    pub brush_id: Option<EmfPlusBrushId>,
     /// The bounding box.
     pub rect: EmfPlusRect,
 }
@@ -860,7 +956,7 @@ pub struct EmfPlusEllipse {
 pub struct EmfPlusArc {
     /// The brush a fill draws with, when the record opens with a `BrushId`
     /// field.
-    pub brush_id: Option<u32>,
+    pub brush_id: Option<EmfPlusBrushId>,
     /// Angle between the x-axis and the starting point, in degrees.
     pub start_angle: f32,
     /// Extent of the arc, in degrees.
@@ -947,7 +1043,7 @@ pub struct EmfPlusRenderingOrigin {
 pub struct EmfPlusObjectBody {
     /// Object type, the low seven bits of the second flags byte.
     pub object_type: u8,
-    /// True when the object is continued from a previous record.
+    /// The wire C flag. A final fragment can have this flag clear.
     pub continued: bool,
     /// Total object size, which only continued objects declare.
     pub total_object_size: Option<u32>,
@@ -1114,12 +1210,16 @@ impl EmfPlusRect {
     }
 }
 
-/// Reads the four bytes that name an object before a record's variable data.
-fn read_object_id(record: &EmfPlusRecord, reader: &mut Reader<'_>) -> Option<u32> {
-    if record.data.len() < 4 {
+/// DrawPath shares the four-byte layout but has a PenId and no S flag.
+fn read_brush_id(record: &EmfPlusRecord, reader: &mut Reader<'_>) -> Option<EmfPlusBrushId> {
+    if record.data_size < 4 {
         return None;
     }
-    reader.read_u32().ok()
+    if record.record_type != EMF_PLUS_DRAW_PATH && record.flags & FLAG_SOLID_COLOR != 0 {
+        EmfPlusArgb::read(reader).map(EmfPlusBrushId::SolidColor)
+    } else {
+        reader.read_u32().ok().map(EmfPlusBrushId::Object)
+    }
 }
 
 /// Reads an `EmfPlusHeader` body.
@@ -1136,22 +1236,20 @@ fn read_header(record: &EmfPlusRecord, reader: &mut Reader<'_>) -> Option<EmfPlu
     })
 }
 
-/// True when a record type opens its data with a `BrushId` field.
-fn has_brush_id(record_type: u16) -> bool {
-    matches!(
-        record_type,
+/// Only the fill forms of these shared drawing layouts start with BrushId.
+fn read_optional_brush_id(
+    record: &EmfPlusRecord,
+    reader: &mut Reader<'_>,
+) -> Option<Option<EmfPlusBrushId>> {
+    if matches!(
+        record.record_type,
         EMF_PLUS_FILL_RECTS
             | EMF_PLUS_FILL_POLYGON
             | EMF_PLUS_FILL_ELLIPSE
             | EMF_PLUS_FILL_PIE
             | EMF_PLUS_FILL_CLOSED_CURVE
-    )
-}
-
-/// Reads the brush identifier a fill record opens with, when its type has one.
-fn read_brush_id(record: &EmfPlusRecord, reader: &mut Reader<'_>) -> Option<Option<u32>> {
-    if has_brush_id(record.record_type()) {
-        reader.read_u32().ok().map(Some)
+    ) {
+        read_brush_id(record, reader).map(Some)
     } else {
         Some(None)
     }
@@ -1159,7 +1257,7 @@ fn read_brush_id(record: &EmfPlusRecord, reader: &mut Reader<'_>) -> Option<Opti
 
 /// Reads the fixed part shared by the point-array records.
 fn read_points(record: &EmfPlusRecord, reader: &mut Reader<'_>) -> Option<EmfPlusPoints> {
-    let brush_id = read_brush_id(record, reader)?;
+    let brush_id = read_optional_brush_id(record, reader)?;
     let count = reader.read_u32().ok()?;
     let points = read_point_data(record, reader, count)?;
     Some(EmfPlusPoints {
@@ -1187,7 +1285,7 @@ fn read_point_data(
 
 /// Reads the fixed part shared by the rectangle-array records.
 fn read_rects(record: &EmfPlusRecord, reader: &mut Reader<'_>) -> Option<EmfPlusRects> {
-    let brush_id = read_brush_id(record, reader)?;
+    let brush_id = read_optional_brush_id(record, reader)?;
     let count = reader.read_u32().ok()?;
     let count_usize = usize::try_from(count).ok()?;
     let rects = if record.compressed() {
@@ -1227,7 +1325,7 @@ fn read_closed_curve(
     record: &EmfPlusRecord,
     reader: &mut Reader<'_>,
 ) -> Option<EmfPlusClosedCurve> {
-    let brush_id = read_brush_id(record, reader)?;
+    let brush_id = read_optional_brush_id(record, reader)?;
     let tension = reader.read_f32().ok()?;
     let count = reader.read_u32().ok()?;
     let points = read_point_data(record, reader, count)?;
@@ -1250,7 +1348,7 @@ fn read_rect(record: &EmfPlusRecord, reader: &mut Reader<'_>) -> Option<EmfPlusR
 
 /// Reads an `EmfPlusDrawEllipse` or `EmfPlusFillEllipse` body.
 fn read_ellipse(record: &EmfPlusRecord, reader: &mut Reader<'_>) -> Option<EmfPlusEllipse> {
-    let brush_id = read_brush_id(record, reader)?;
+    let brush_id = read_optional_brush_id(record, reader)?;
     Some(EmfPlusEllipse {
         brush_id,
         rect: read_rect(record, reader)?,
@@ -1259,7 +1357,7 @@ fn read_ellipse(record: &EmfPlusRecord, reader: &mut Reader<'_>) -> Option<EmfPl
 
 /// Reads an arc or pie body.
 fn read_arc(record: &EmfPlusRecord, reader: &mut Reader<'_>) -> Option<EmfPlusArc> {
-    let brush_id = read_brush_id(record, reader)?;
+    let brush_id = read_optional_brush_id(record, reader)?;
     let start_angle = reader.read_f32().ok()?;
     let sweep_angle = reader.read_f32().ok()?;
     Some(EmfPlusArc {
@@ -1386,21 +1484,57 @@ fn read_begin_container(
     })
 }
 
-/// Reads an `EmfPlusObject` envelope.
-fn read_object(record: &EmfPlusRecord, reader: &mut Reader<'_>) -> Option<EmfPlusObjectBody> {
+/// Reads the fixed brush fields, excluding any record padding.
+fn read_brush(data: &[u8]) -> Option<EmfPlusBrush> {
+    let mut reader = Reader::new(data);
+    let version = reader.read_u32().ok()?;
+    match reader.read_u32().ok()? {
+        0 if data.len() == 12 => Some(EmfPlusBrush::SolidColor {
+            version,
+            color: EmfPlusArgb::read(&mut reader)?,
+        }),
+        1 if data.len() == 20 => Some(EmfPlusBrush::HatchFill {
+            version,
+            style: reader.read_u32().ok()?,
+            foreground: EmfPlusArgb::read(&mut reader)?,
+            background: EmfPlusArgb::read(&mut reader)?,
+        }),
+        4 => {
+            let brush = EmfPlusBrush::LinearGradient {
+                version,
+                flags: reader.read_u32().ok()?,
+                wrap_mode: reader.read_i32().ok()?,
+                rect: RectF::read(&mut reader).ok()?,
+                start_color: EmfPlusArgb::read(&mut reader)?,
+                end_color: EmfPlusArgb::read(&mut reader)?,
+            };
+            reader.take(8).ok()?; // Reserved1 and Reserved2 precede any optional data.
+            Some(brush)
+        }
+        _ => None,
+    }
+}
+
+/// Keeps the raw envelope for partial, unsupported or truncated objects.
+fn read_object(record: &EmfPlusRecord, reader: &mut Reader<'_>) -> Option<EmfPlusBody> {
     let object_type = ((record.flags & 0x7F00) >> 8) as u8;
-    let continued = record.flags & 0x8000 != 0;
+    let continued = record.flags & FLAG_OBJECT_CONTINUED != 0;
+    if object_type == 1 && !continued && !record.is_object_tail {
+        if let Some(brush) = read_brush(record.data.get(..record.data_size as usize)?) {
+            return Some(EmfPlusBody::Brush(brush));
+        }
+    }
     let total_object_size = if continued {
         Some(reader.read_u32().ok()?)
     } else {
         None
     };
-    Some(EmfPlusObjectBody {
+    Some(EmfPlusBody::Object(EmfPlusObjectBody {
         object_type,
         continued,
         total_object_size,
         data: reader.take(reader.remaining()).ok()?.to_vec(),
-    })
+    }))
 }
 
 /// Reads an `EmfPlusSerializableObject` body.
@@ -1515,18 +1649,62 @@ fn read_values<T>(
     Some(values)
 }
 
+/// An unfinished chain of adjacent EmfPlusObject records (MS-EMFPLUS 2.3.5.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PendingObject {
+    // The object type and table index together identify the chain.
+    identity: u16,
+    total: u32,
+    remaining: u32,
+}
+
 /// The EMF+ records carried by one EMF metafile, in the order the comments
 /// that hold them appear.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct EmfPlusStream {
     records: Vec<EmfPlusRecord>,
     framed_bytes: usize,
+    pending_object: Option<PendingObject>,
 }
 
 impl EmfPlusStream {
     /// An empty stream, used while the first comment is being read.
     pub(crate) fn empty() -> Self {
         Self::default()
+    }
+
+    /// Track fragments across comment boundaries without assembling the object.
+    /// A new identity or an intervening record ends the previous chain.
+    fn track_object_fragments(&mut self, record: &mut EmfPlusRecord) {
+        let previous = self.pending_object.take();
+        if record.record_type != EMF_PLUS_OBJECT {
+            return;
+        }
+        let identity = record.flags & !FLAG_OBJECT_CONTINUED;
+        let previous = previous.filter(|part| part.identity == identity);
+        if record.flags & FLAG_OBJECT_CONTINUED == 0 {
+            record.is_object_tail = previous.is_some();
+            return;
+        }
+
+        // Count only object bytes, excluding TotalObjectSize and frame padding.
+        let Some(length) = record.data_size.checked_sub(4) else {
+            return;
+        };
+        let Ok(total) = crate::reader::peek_u32(&record.data, 0) else {
+            return;
+        };
+        let remaining = previous
+            .filter(|part| part.total == total)
+            .map_or(total, |part| part.remaining);
+        // Some writers set C even on the fragment that completes the object.
+        if length < remaining {
+            self.pending_object = Some(PendingObject {
+                identity,
+                total,
+                remaining: remaining - length,
+            });
+        }
     }
 
     /// Frames the EMF+ records of one `EMR_COMMENT_EMFPLUS` payload.
@@ -1575,13 +1753,16 @@ impl EmfPlusStream {
                 });
             }
             let data = payload[offset + RECORD_HEADER_SIZE..offset + size].to_vec();
-            self.records.push(EmfPlusRecord {
+            let mut record = EmfPlusRecord {
                 record_type,
                 flags,
                 size: size as u32,
                 data_size,
                 data,
-            });
+                is_object_tail: false,
+            };
+            self.track_object_fragments(&mut record);
+            self.records.push(record);
             offset += size;
         }
         self.framed_bytes += offset;
