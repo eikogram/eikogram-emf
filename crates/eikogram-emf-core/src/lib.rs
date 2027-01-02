@@ -50,8 +50,8 @@ mod writer;
 
 pub use emf::{EmfDocument, EmfHeader, EmfPayload, EmfRecord, EmfRecordType, TYPED_RECORD_TYPES};
 pub use emf_plus::{
-    EmfPlusBody, EmfPlusHeader, EmfPlusPointData, EmfPlusRecord, EmfPlusRecordType, EmfPlusRect,
-    EmfPlusRectData, EmfPlusStream, RECORD_TYPES,
+    EmfPlusArgb, EmfPlusBody, EmfPlusBrush, EmfPlusBrushId, EmfPlusHeader, EmfPlusPointData,
+    EmfPlusRecord, EmfPlusRecordType, EmfPlusRect, EmfPlusRectData, EmfPlusStream, RECORD_TYPES,
 };
 pub use error::ParseError;
 pub use geom::{

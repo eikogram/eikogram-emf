@@ -31,6 +31,8 @@ EMF_SIGNATURE = 0x464D4520  # " EMF" read as a little-endian uint32
 EMFPLUS_HEADER = 0x4001
 EMFPLUS_END_OF_FILE = 0x4002
 EMFPLUS_GET_DC = 0x4004
+EMFPLUS_OBJECT = 0x4008
+EMFPLUS_FILL_RECTS = 0x400A
 EMFPLUS_DRAW_LINES = 0x400D
 EMFPLUS_COMMENT_ID = 0x2B464D45  # "EMF+" read as a little-endian uint32
 
@@ -139,6 +141,29 @@ def build_emfplus_dual_emf():
     eof = emf_eof()
     total = 88 + len(comment) + len(eof)
     return emf_header((0, 0, 3, 6), (0, 0, 90, 180), total, 3, 0) + comment + eof
+
+
+def build_emfplus_brushes_emf():
+    """Brush objects and compressed rectangles filled by index and by colour."""
+    version = u32(0xDBC01002)
+    header = emfplus_record(EMFPLUS_HEADER, 0, version + u32(1) + u32(96) + u32(96))
+    solid = emfplus_record(EMFPLUS_OBJECT, 0x0101, version + u32(0) + u32(0xFF102030))
+    hatch = emfplus_record(EMFPLUS_OBJECT, 0x0102,
+                           version + u32(1) + u32(5) + u32(0x80405060) + u32(0x00708090))
+    bounds = f32(0) + f32(0) + f32(10) + f32(10)
+    colors = u32(0xFF112233) + u32(0x80445566)
+    # The two reserved words repeat the start and end colours.
+    gradient = emfplus_record(EMFPLUS_OBJECT, 0x0103,
+                              version + u32(4) + u32(0) + u32(0) + bounds + colors + colors)
+    indexed = emfplus_record(EMFPLUS_FILL_RECTS, 0x4000,
+                             u32(2) + u32(1) + point_s(0, 0) + point_s(10, 10))
+    inline = emfplus_record(EMFPLUS_FILL_RECTS, 0xC000,
+                            u32(0xFF102030) + u32(1) + point_s(10, 0) + point_s(10, 10))
+    eof_plus = emfplus_record(EMFPLUS_END_OF_FILE, 0, b"")
+    comment = emf_comment(header + solid + hatch + gradient + indexed + inline + eof_plus)
+    eof = emf_eof()
+    total = 88 + len(comment) + len(eof)
+    return emf_header((0, 0, 20, 10), (0, 0, 600, 300), total, 3, 0) + comment + eof
 
 
 def wmf_record(function, params):
@@ -270,6 +295,7 @@ def main():
     files = {
         "minimal.emf": minimal,
         "emfplus-dual.emf": build_emfplus_dual_emf(),
+        "emfplus-brushes.emf": build_emfplus_brushes_emf(),
         "placeable-polygon.wmf": build_wmf(placeable=True),
         "standard-polygon.wmf": build_wmf(placeable=False),
         "placeable-bad-checksum.wmf": build_wmf_bad_checksum(),

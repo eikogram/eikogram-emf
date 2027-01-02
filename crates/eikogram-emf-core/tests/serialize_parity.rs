@@ -64,6 +64,7 @@ fn valid_synthetic_files_match_the_ruby_serializer() {
     for relative in [
         "synth/minimal.emf",
         "synth/emfplus-dual.emf",
+        "synth/emfplus-brushes.emf",
         "synth/placeable-polygon.wmf",
         "synth/standard-polygon.wmf",
     ] {

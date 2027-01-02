@@ -6,7 +6,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use eikogram_emf_core::emf::records::{CommentRecord, EmfRecord};
-use eikogram_emf_core::{Format, Metafile, WmfRecord};
+use eikogram_emf_core::{
+    EmfPlusArgb, EmfPlusBody, EmfPlusBrush, EmfPlusBrushId, Format, Metafile, WmfRecord,
+};
 
 /// Fixtures that parse: real files from the emf gem plus generated ones.
 const VALID: &[&str] = &[
@@ -27,9 +29,16 @@ const VALID: &[&str] = &[
     "wmf/valid/standard-line.wmf",
     "synth/minimal.emf",
     "synth/emfplus-dual.emf",
+    "synth/emfplus-brushes.emf",
     "synth/placeable-polygon.wmf",
     "synth/standard-polygon.wmf",
     "synth/placeable-bad-checksum.wmf",
+];
+
+const EMF_PLUS_FIXTURES: &[&str] = &[
+    "emf/valid/test-184.emf",
+    "synth/emfplus-dual.emf",
+    "synth/emfplus-brushes.emf",
 ];
 
 fn fixture_dir() -> PathBuf {
@@ -65,7 +74,7 @@ fn every_valid_fixture_parses() {
         assert!(metafile.record_count() > 0, "{path} parsed with no records");
         let expected = if path.ends_with(".wmf") {
             Format::Wmf
-        } else if *path == "synth/emfplus-dual.emf" || *path == "emf/valid/test-184.emf" {
+        } else if EMF_PLUS_FIXTURES.contains(path) {
             Format::EmfPlus
         } else {
             Format::Emf
@@ -200,7 +209,7 @@ fn the_corpus_decodes_into_typed_records() {
 
 #[test]
 fn the_emf_plus_streams_of_the_corpus_frame_exactly() {
-    for path in ["emf/valid/test-184.emf", "synth/emfplus-dual.emf"] {
+    for path in EMF_PLUS_FIXTURES {
         let metafile = parse(&read(path));
         let stream = metafile
             .as_emf()
@@ -222,6 +231,63 @@ fn the_emf_plus_streams_of_the_corpus_frame_exactly() {
             );
         }
     }
+}
+
+#[test]
+fn emf_plus_brushes_and_inline_fills_decode_bgra_bytes() {
+    let metafile = parse(&read("synth/emfplus-brushes.emf"));
+    let document = metafile.as_emf().unwrap();
+    let stream = document.emf_plus().unwrap();
+    let records = stream.records();
+    let EmfPlusBody::Brush(EmfPlusBrush::SolidColor { version, color }) = records[1].body() else {
+        panic!("expected a solid brush");
+    };
+    assert_eq!(records[1].object_id(), 1);
+    assert_eq!(version, 0xDBC01002);
+    assert_eq!(color.red, 0x10);
+    assert_eq!(color.green, 0x20);
+    assert_eq!(color.blue, 0x30);
+    assert_eq!(color.alpha, 0xFF);
+    let mut bytes = Vec::new();
+    color.write_to(&mut bytes).unwrap();
+    assert_eq!(bytes, [0x30, 0x20, 0x10, 0xFF]);
+
+    assert_eq!(
+        records[2].body(),
+        EmfPlusBody::Brush(EmfPlusBrush::HatchFill {
+            version,
+            style: 5,
+            foreground: EmfPlusArgb::from_bgra([0x60, 0x50, 0x40, 0x80]),
+            background: EmfPlusArgb::from_bgra([0x90, 0x80, 0x70, 0]),
+        })
+    );
+    let EmfPlusBody::Brush(EmfPlusBrush::LinearGradient {
+        start_color,
+        end_color,
+        ..
+    }) = records[3].body()
+    else {
+        panic!("expected a linear gradient");
+    };
+    assert_eq!(
+        start_color,
+        EmfPlusArgb::from_bgra([0x33, 0x22, 0x11, 0xFF])
+    );
+    assert_eq!(end_color, EmfPlusArgb::from_bgra([0x66, 0x55, 0x44, 0x80]));
+    for (record, brush) in [
+        (&records[4], EmfPlusBrushId::Object(2)),
+        (&records[5], EmfPlusBrushId::SolidColor(color)),
+    ] {
+        let EmfPlusBody::Rects(fill) = record.body() else {
+            panic!("expected filled rectangles");
+        };
+        assert_eq!(fill.brush_id, Some(brush));
+        assert_eq!(fill.count, 1);
+    }
+    let EmfRecord::Comment(comment) = &document.records()[0] else {
+        panic!("expected an EMF+ comment");
+    };
+    assert_eq!(stream.to_bytes(), comment.emf_plus_data().unwrap());
 }
 
 #[test]

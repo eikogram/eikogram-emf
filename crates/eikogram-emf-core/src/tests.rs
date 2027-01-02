@@ -1912,9 +1912,99 @@ fn decodes_the_emf_plus_state_and_transform_records() {
 }
 
 #[test]
+fn emf_plus_fills_distinguish_inline_colours_from_object_indices() {
+    use crate::emf_plus::*;
+
+    // The same word can be either slot 7 or a transparent shade of blue.
+    let cases: &[(u16, &[u32])] = &[
+        (EMF_PLUS_FILL_RECTS, &[1, 0, 0x000A000A]),
+        (EMF_PLUS_FILL_POLYGON, &[3, 0, 10, 0x000A0000]),
+        (EMF_PLUS_FILL_ELLIPSE, &[0, 0x000A000A]),
+        (EMF_PLUS_FILL_PIE, &[0, 90f32.to_bits(), 0, 0x000A000A]),
+        (EMF_PLUS_FILL_CLOSED_CURVE, &[0, 3, 0, 10, 0x000A0000]),
+        (EMF_PLUS_FILL_REGION, &[]),
+        (EMF_PLUS_FILL_PATH, &[]),
+        (EMF_PLUS_DRAW_PATH, &[]),
+    ];
+    for &(kind, geometry) in cases {
+        let mut data = 7u32.to_le_bytes().to_vec();
+        for word in geometry {
+            data.extend_from_slice(&word.to_le_bytes());
+        }
+        let flags = if geometry.is_empty() {
+            3
+        } else {
+            FLAG_COMPRESSED
+        };
+        for solid in [false, true] {
+            let flags = if solid {
+                flags | FLAG_SOLID_COLOR
+            } else {
+                flags
+            };
+            let bytes = emf_plus_record(kind, flags, &data);
+            let stream = emf_plus_stream(&bytes);
+            let brush = match stream.records()[0].body() {
+                EmfPlusBody::Rects(fill) => fill.brush_id,
+                EmfPlusBody::Points(fill) => fill.brush_id,
+                EmfPlusBody::Ellipse(fill) => fill.brush_id,
+                EmfPlusBody::Arc(fill) => fill.brush_id,
+                EmfPlusBody::ClosedCurve(fill) => fill.brush_id,
+                EmfPlusBody::BrushId(id) => Some(EmfPlusBrushId::Object(id)),
+                EmfPlusBody::SolidColor(color) => Some(EmfPlusBrushId::SolidColor(color)),
+                other => panic!("unexpected body for {kind:#x}: {other:?}"),
+            };
+            let expected = if solid && kind != EMF_PLUS_DRAW_PATH {
+                EmfPlusBrushId::SolidColor(EmfPlusArgb::from_bgra([7, 0, 0, 0]))
+            } else {
+                EmfPlusBrushId::Object(7)
+            };
+            assert_eq!(brush, Some(expected), "type {kind:#x}, flags {flags:#x}");
+            assert_eq!(stream.to_bytes(), bytes);
+        }
+    }
+}
+
+#[test]
+fn emf_plus_keeps_partial_and_unsupported_brushes_as_object_envelopes() {
+    use crate::emf_plus::EMF_PLUS_OBJECT;
+
+    let solid = [2, 0x10, 0xC0, 0xDB, 0, 0, 0, 0, 0x30, 0x20, 0x10, 0xFF];
+    let mut bytes = Vec::new();
+    push_emf_plus_record(&mut bytes, EMF_PLUS_OBJECT, 0x0201, &solid); // Pen
+    let mut continued = 24u32.to_le_bytes().to_vec();
+    continued.extend_from_slice(&solid);
+    push_emf_plus_record(&mut bytes, EMF_PLUS_OBJECT, 0x8101, &continued);
+    for (kind, size) in [(2, 12), (3, 12), (0, 8), (1, 16), (4, 44)] {
+        let mut data = solid.to_vec();
+        data[4] = kind;
+        data.resize(size, 0);
+        push_emf_plus_record(&mut bytes, EMF_PLUS_OBJECT, 0x0101, &data);
+    }
+    // The last byte is padding and cannot supply the missing alpha.
+    let mut padded = emf_plus_record(EMF_PLUS_OBJECT, 0x0101, &solid);
+    padded[8..12].copy_from_slice(&11u32.to_le_bytes());
+    bytes.extend_from_slice(&padded);
+
+    let stream = emf_plus_stream(&bytes);
+    for record in stream.records() {
+        let EmfPlusBody::Object(object) = record.body() else {
+            panic!("expected a raw object for {record:?}");
+        };
+        if object.continued {
+            assert_eq!(object.total_object_size, Some(24));
+            assert_eq!(object.data, solid);
+        } else {
+            assert_eq!(object.data, record.data());
+        }
+    }
+    assert_eq!(stream.to_bytes(), bytes);
+}
+
+#[test]
 fn decodes_an_emf_plus_object_envelope_and_its_string() {
     let mut bytes = Vec::new();
-    // An EmfPlusBrush object: type 2 in the second flags byte, id 0x16.
+    // An EmfPlusPen object: type 2 in the second flags byte, id 0x16.
     push_emf_plus_record(&mut bytes, 0x4008, 0x0216, &[0x11; 8]);
     // The same object, continued from a previous chunk.
     push_emf_plus_record(&mut bytes, 0x4008, 0x8217, &[12, 0, 0, 0, 0x22, 0x22, 0, 0]);

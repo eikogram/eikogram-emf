@@ -50,7 +50,7 @@ diff:
 python3 crates/eikogram-emf-core/tests/fixtures/gen/synthesize.py
 ```
 
-`minimal.emf`, `emfplus-dual.emf`, `placeable-polygon.wmf`,
+`minimal.emf`, `emfplus-dual.emf`, `emfplus-brushes.emf`, `placeable-polygon.wmf`,
 `standard-polygon.wmf` and `placeable-bad-checksum.wmf` are valid input. Every
 other file is `minimal.emf` or `placeable-polygon.wmf` with exactly one
 deliberate defect, which gives the error-taxonomy tests a one-defect-per-file
@@ -83,7 +83,7 @@ corpus:
 ## `golden/` — Ruby serializer output
 
 [`gen/ruby_golden.rb`](gen/ruby_golden.rb) parses each file in `emf/valid/`
-and `wmf/valid/` and the five valid synthetic files listed above with
+and `wmf/valid/` and the six valid synthetic files listed above with
 `Emf::Backend.parse`, then writes `Emf::Backend.serialize` output. It forces
 `EMF_BACKEND=ruby` and checks the resolved backend, so a native extension cannot
 accidentally provide the oracle. The generator pins the `emf` gem to **0.2.1**;
