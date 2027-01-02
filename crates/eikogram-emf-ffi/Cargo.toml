@@ -10,6 +10,9 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
+[package.metadata.docs.rs]
+all-features = true
+
 [lib]
 # `cdylib` and `staticlib` are the artifacts the emf gem ships; `rlib` exists so
 # the integration tests can link the same `extern "C"` functions a C caller

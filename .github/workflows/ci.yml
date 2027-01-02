@@ -6,6 +6,16 @@ on:
   pull_request:
 
 jobs:
+  publish-dry-run:
+    name: Verify crates.io publication
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      # Verify both packages together before the parser is available on crates.io.
+      - run: cargo publish --dry-run -p eikogram-emf-core -p eikogram-emf-ffi
+
   stable-corpus:
     name: Replay the fuzz corpus on stable Rust
     runs-on: ubuntu-latest
