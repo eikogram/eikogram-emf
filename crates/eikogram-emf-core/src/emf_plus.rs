@@ -142,6 +142,8 @@ pub const FLAG_COMPRESSED: u16 = 0x4000;
 pub const FLAG_RELATIVE: u16 = 0x0800;
 /// The low byte of the flags, which holds an object-table index.
 pub const FLAG_OBJECT_ID: u16 = 0x00FF;
+/// On EmfPlusObject, C indicates that the data starts with TotalObjectSize.
+const FLAG_OBJECT_CONTINUED: u16 = 0x8000;
 
 /// Graphics signature an `EmfPlusHeader` version field must carry.
 pub const GRAPHICS_SIGNATURE: u32 = 0x0DBC01;
@@ -579,6 +581,8 @@ pub struct EmfPlusRecord {
     size: u32,
     data_size: u32,
     data: Vec<u8>,
+    // A final fragment can have C clear. Only the stream knows its context.
+    is_object_tail: bool,
 }
 
 impl EmfPlusRecord {
@@ -1039,7 +1043,7 @@ pub struct EmfPlusRenderingOrigin {
 pub struct EmfPlusObjectBody {
     /// Object type, the low seven bits of the second flags byte.
     pub object_type: u8,
-    /// True when the object is continued from a previous record.
+    /// The wire C flag. A final fragment can have this flag clear.
     pub continued: bool,
     /// Total object size, which only continued objects declare.
     pub total_object_size: Option<u32>,
@@ -1514,8 +1518,8 @@ fn read_brush(data: &[u8]) -> Option<EmfPlusBrush> {
 /// Keeps the raw envelope for partial, unsupported or truncated objects.
 fn read_object(record: &EmfPlusRecord, reader: &mut Reader<'_>) -> Option<EmfPlusBody> {
     let object_type = ((record.flags & 0x7F00) >> 8) as u8;
-    let continued = record.flags & 0x8000 != 0;
-    if object_type == 1 && !continued {
+    let continued = record.flags & FLAG_OBJECT_CONTINUED != 0;
+    if object_type == 1 && !continued && !record.is_object_tail {
         if let Some(brush) = read_brush(record.data.get(..record.data_size as usize)?) {
             return Some(EmfPlusBody::Brush(brush));
         }
@@ -1645,18 +1649,62 @@ fn read_values<T>(
     Some(values)
 }
 
+/// An unfinished chain of adjacent EmfPlusObject records (MS-EMFPLUS 2.3.5.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PendingObject {
+    // The object type and table index together identify the chain.
+    identity: u16,
+    total: u32,
+    remaining: u32,
+}
+
 /// The EMF+ records carried by one EMF metafile, in the order the comments
 /// that hold them appear.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct EmfPlusStream {
     records: Vec<EmfPlusRecord>,
     framed_bytes: usize,
+    pending_object: Option<PendingObject>,
 }
 
 impl EmfPlusStream {
     /// An empty stream, used while the first comment is being read.
     pub(crate) fn empty() -> Self {
         Self::default()
+    }
+
+    /// Track fragments across comment boundaries without assembling the object.
+    /// A new identity or an intervening record ends the previous chain.
+    fn track_object_fragments(&mut self, record: &mut EmfPlusRecord) {
+        let previous = self.pending_object.take();
+        if record.record_type != EMF_PLUS_OBJECT {
+            return;
+        }
+        let identity = record.flags & !FLAG_OBJECT_CONTINUED;
+        let previous = previous.filter(|part| part.identity == identity);
+        if record.flags & FLAG_OBJECT_CONTINUED == 0 {
+            record.is_object_tail = previous.is_some();
+            return;
+        }
+
+        // Count only object bytes, excluding TotalObjectSize and frame padding.
+        let Some(length) = record.data_size.checked_sub(4) else {
+            return;
+        };
+        let Ok(total) = crate::reader::peek_u32(&record.data, 0) else {
+            return;
+        };
+        let remaining = previous
+            .filter(|part| part.total == total)
+            .map_or(total, |part| part.remaining);
+        // Some writers set C even on the fragment that completes the object.
+        if length < remaining {
+            self.pending_object = Some(PendingObject {
+                identity,
+                total,
+                remaining: remaining - length,
+            });
+        }
     }
 
     /// Frames the EMF+ records of one `EMR_COMMENT_EMFPLUS` payload.
@@ -1705,13 +1753,16 @@ impl EmfPlusStream {
                 });
             }
             let data = payload[offset + RECORD_HEADER_SIZE..offset + size].to_vec();
-            self.records.push(EmfPlusRecord {
+            let mut record = EmfPlusRecord {
                 record_type,
                 flags,
                 size: size as u32,
                 data_size,
                 data,
-            });
+                is_object_tail: false,
+            };
+            self.track_object_fragments(&mut record);
+            self.records.push(record);
             offset += size;
         }
         self.framed_bytes += offset;

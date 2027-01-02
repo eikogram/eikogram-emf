@@ -1966,6 +1966,77 @@ fn emf_plus_fills_distinguish_inline_colours_from_object_indices() {
 }
 
 #[test]
+fn emf_plus_keeps_a_clear_c_brush_tail_raw_across_comments() {
+    use crate::emf_plus::{EmfPlusBrush, EmfPlusObjectBody, EMF_PLUS_OBJECT};
+
+    // A linear gradient from transparent black to 0xDBC01002. EndColor
+    // and the two reserved colour copies also form a valid solid brush.
+    let mut first = 48u32.to_le_bytes().to_vec();
+    first.extend_from_slice(&0xDBC01002u32.to_le_bytes());
+    first.extend_from_slice(&4u32.to_le_bytes());
+    first.extend_from_slice(&[0; 16]); // Flags, wrap mode, X, Y.
+    first.extend_from_slice(&1f32.to_le_bytes());
+    first.extend_from_slice(&1f32.to_le_bytes());
+    first.extend_from_slice(&0u32.to_le_bytes());
+    let tail = [2, 0x10, 0xC0, 0xDB, 0, 0, 0, 0, 2, 0x10, 0xC0, 0xDB];
+    let first_comment = emf_plus_record(EMF_PLUS_OBJECT, 0x8103, &first);
+    let mut second_comment = emf_plus_record(EMF_PLUS_OBJECT, 0x0103, &tail);
+    // The same bytes can define a new object once the chain has ended.
+    push_emf_plus_record(&mut second_comment, EMF_PLUS_OBJECT, 0x0103, &tail);
+    let mut stream = emf_plus_stream(&first_comment);
+    stream.extend_from_comment(&second_comment).unwrap();
+
+    assert_eq!(
+        stream.records()[1].body(),
+        EmfPlusBody::Object(EmfPlusObjectBody {
+            object_type: 1,
+            continued: false,
+            total_object_size: None,
+            data: tail.to_vec(),
+        })
+    );
+    assert!(matches!(
+        stream.records()[2].body(),
+        EmfPlusBody::Brush(EmfPlusBrush::SolidColor { .. })
+    ));
+    assert_eq!(stream.to_bytes(), [first_comment, second_comment].concat());
+}
+
+#[test]
+fn emf_plus_does_not_extend_a_completed_or_interrupted_object_chain() {
+    use crate::emf_plus::{EmfPlusBrush, EMF_PLUS_OBJECT};
+
+    let solid = [2, 0x10, 0xC0, 0xDB, 0, 0, 0, 0, 0x30, 0x20, 0x10, 0xFF];
+    let mut bytes = Vec::new();
+    // Some writers keep C set even on the last fragment. The two chunks
+    // already account for all 12 object bytes, excluding their size words.
+    for chunk in solid.chunks(8) {
+        let mut part = 12u32.to_le_bytes().to_vec();
+        part.extend_from_slice(chunk);
+        push_emf_plus_record(&mut bytes, EMF_PLUS_OBJECT, 0x8103, &part);
+    }
+    push_emf_plus_record(&mut bytes, EMF_PLUS_OBJECT, 0x0103, &solid);
+    for flags in [0x8104, 0x8203] {
+        // Neither a different slot nor a different type continues into this brush.
+        push_emf_plus_record(
+            &mut bytes,
+            EMF_PLUS_OBJECT,
+            flags,
+            &[16, 0, 0, 0, 1, 2, 3, 4],
+        );
+        push_emf_plus_record(&mut bytes, EMF_PLUS_OBJECT, 0x0103, &solid);
+    }
+    let stream = emf_plus_stream(&bytes);
+    for index in [2, 4, 6] {
+        assert!(matches!(
+            stream.records()[index].body(),
+            EmfPlusBody::Brush(EmfPlusBrush::SolidColor { .. })
+        ));
+    }
+    assert_eq!(stream.to_bytes(), bytes);
+}
+
+#[test]
 fn emf_plus_keeps_partial_and_unsupported_brushes_as_object_envelopes() {
     use crate::emf_plus::EMF_PLUS_OBJECT;
 

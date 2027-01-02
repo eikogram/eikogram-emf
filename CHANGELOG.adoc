@@ -11,8 +11,9 @@ in link:docs/semver.adoc[docs/semver.adoc].
 
 * `eikogram-emf-snapshot-ffi` provides the gem's snapshot ABI 1 as a
   shared library and a Rust library alongside the existing record ABI.
-* `eikogram-emf-core` decodes solid, hatch and linear gradient brush objects
-  as `EmfPlusBody::Brush`. `EmfPlusArgb` reads and writes their colours in
+* `eikogram-emf-core` decodes standalone solid, hatch and linear gradient
+  brush objects as `EmfPlusBody::Brush`. Fragments of a continued object
+  retain their raw envelopes. `EmfPlusArgb` reads and writes colours in
   blue, green, red, alpha byte order.
 
 === Changed
