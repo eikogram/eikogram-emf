@@ -57,7 +57,7 @@ jobs:
       - run: cargo build -p eikogram-emf-snapshot-ffi -p eikogram-emf-ffi
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: "3.4"
+          ruby-version: "4.1"
           working-directory: emf-ruby
           bundler-cache: true
       - name: Run the gem specs against both shared libraries
