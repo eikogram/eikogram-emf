@@ -8,7 +8,7 @@ commit and the workflow run URL.
 
 == Checks
 
-The matrix uses the same runners and targets as `release.yml`:
+The matrix uses the record ABI runners and targets from `release.yml`:
 
 [cols="1,1",options="header"]
 |===
